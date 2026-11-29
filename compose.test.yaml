@@ -1,0 +1,28 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: catraca_test
+      POSTGRES_USER: catraca
+      POSTGRES_PASSWORD: catraca-test-only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catraca -d catraca_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: test
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://catraca:catraca-test-only@db:5432/catraca_test
+      SESSION_SECRET: test-session-secret-that-is-long-enough-for-local-tests
+      PARTNER_API_KEY: catraca-local-partner-key
+      NODE_ENV: test
+      COOKIE_SECURE: "false"
+    command: ["npm", "run", "test:container"]

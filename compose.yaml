@@ -1,0 +1,74 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: catraca
+      POSTGRES_USER: catraca
+      POSTGRES_PASSWORD: catraca-local-only
+    volumes:
+      - catraca-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U catraca -d catraca"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  init:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: app
+    environment: &app-environment
+      DATABASE_URL: postgres://catraca:catraca-local-only@db:5432/catraca
+      SESSION_SECRET: local-catraca-session-secret-change-for-real-deployments-2026
+      PARTNER_API_KEY: catraca-local-partner-key
+      NODE_ENV: development
+      COOKIE_SECURE: "false"
+    command: ["npm", "run", "setup:container"]
+
+  seed:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: app
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["npm", "run", "seed:container"]
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: app
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "${CATRACA_HTTP_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: app
+    environment: *app-environment
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ["npm", "run", "start:worker"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.kill(1, 0)"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
+volumes:
+  catraca-data:
