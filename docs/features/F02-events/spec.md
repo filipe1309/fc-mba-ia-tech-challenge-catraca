@@ -19,10 +19,10 @@ O identificador é uma string UUID opaca, única e estável; a mesma string é u
 | `id` | string UUID | Identificador único, gerado pelo servidor. |
 | `organizerId` | string UUID | ID da conta organizadora autenticada que criou o evento; imutável. |
 | `name` | string | Nome aparado, não vazio, até 120 caracteres. |
-| `startsAt` | instante ISO-8601 com offset | Instante de início; deve ser futuro na criação e em toda edição (R01). |
+| `startsAt` | instante ISO-8601 | Instante de início; deve ser futuro na criação e em toda edição (R01). Entrada aceita `Z` ou offset explícito; persistência e respostas normalizam para UTC com sufixo `Z`. |
 | `venue` | string | Local aparado, não vazio, até 200 caracteres. |
 | `capacity` | inteiro | Lotação mínima 1. Reduções são responsabilidade de F03 e só podem deixar capacidade maior ou igual a pendentes + confirmados (R03/R05). |
-| `priceCents` | inteiro | Preço em centavos, maior que zero; entrada em reais aceita no máximo duas casas decimais. Uma edição futura não altera compras anteriores (R01/R03). |
+| `priceCents` | inteiro | Preço em centavos, maior que zero; entrada em reais aceita no máximo duas casas decimais e converte por multiplicação exata por 100 (por exemplo, R$ 10,50 → 1050), sem arredondamento. Uma edição futura não altera compras anteriores (R01/R03). |
 | `status` | enum | `draft`, `published` ou `cancelled`; começa sempre em `draft`. |
 | `createdAt` | instante UTC | Gerado pelo servidor. |
 | `updatedAt` | instante UTC | Gerado pelo servidor em cada transição permitida. |
@@ -31,13 +31,13 @@ O identificador é uma string UUID opaca, única e estável; a mesma string é u
 
 - Criação produz `draft`. Rascunhos não são listados publicamente nem vendáveis.
 - Publicação própria transiciona `draft` para `published`. Só `published` não cancelado é público e elegível à venda (R02).
-- F03 pode transicionar `published` para `cancelled`. `cancelled` é terminal: não se edita, republica, lista para venda ou compra (R11). F02 não expõe comando para cancelar.
+- F03 pode transicionar `published` para `cancelled`. `cancelled` é terminal: não se edita, republica, lista para venda ou compra (R11). F02 não expõe comando para cancelar e trata o estado como somente leitura.
 - Repetir publicação de evento já publicado não cria outro evento; responde com o evento no estado atual sem efeito colateral. Evento cancelado não pode ser publicado.
 - O início futuro é verificado ao criar e editar, conforme R01. Publicação não muda campos do evento nem inventa uma validação de data adicional não exigida pelo brief.
 
 ## 3. Validação e erros
 
-A validação ocorre no servidor antes de persistir qualquer evento. Falha não cria registro parcial. Datas são analisadas como ISO-8601 com offset explícito e comparadas como instantes UTC com o relógio do servidor; instante igual ao atual também é rejeitado. Preço em reais é convertido sem arredondamento para `priceCents`.
+A validação ocorre no servidor antes de persistir qualquer evento. Falha não cria registro parcial. Datas são analisadas como ISO-8601 com `Z` ou offset explícito e comparadas como instantes UTC com o relógio do servidor; instante igual ao atual também é rejeitado. Persistência e respostas usam UTC (`Z`). Preço em reais é convertido sem arredondamento para `priceCents` após validar no máximo duas casas decimais.
 
 | Entrada inválida | Resultado de domínio |
 | --- | --- |
@@ -73,7 +73,7 @@ export interface EventRecord {
   id: EventId;
   organizerId: OrganizerId;
   name: string;
-  startsAt: string; // ISO-8601 com offset
+  startsAt: string; // ISO-8601 UTC, sufixo Z
   venue: string;
   capacity: number;
   priceCents: number;
@@ -85,7 +85,7 @@ export interface EventRecord {
 export interface PublicEvent {
   id: EventId;
   name: string;
-  startsAt: string; // ISO-8601 com offset
+  startsAt: string; // ISO-8601 UTC, sufixo Z
   venue: string;
   priceCents: number;
 }
@@ -116,6 +116,8 @@ export interface EventCommands {
   publish(actor: EventActor, eventId: EventId): Promise<EventRecord>;
 }
 ```
+
+`PublicEvent` deliberadamente não inclui `availableSeats`: F02 fornece dados-base/publicação; disponibilidade é projeção do núcleo F03, calculada a partir de ocupação atual e capacidade sob as regras transacionais do PRD.
 
 A camada de persistência que F03 precisa para serializar compra, edição e cancelamento opera na transação PostgreSQL existente, sempre bloqueando primeiro a linha do evento (`SELECT ... FOR UPDATE`) e depois lendo/atualizando a mesma entidade:
 

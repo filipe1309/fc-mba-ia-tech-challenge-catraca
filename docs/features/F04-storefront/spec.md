@@ -71,6 +71,8 @@ A consulta usa o identificador interno de participante da sessão autenticada e 
 
 Uma compra pela API de parceiro pode armazenar `buyerEmail` para o contrato externo, mas esse campo não estabelece vínculo com uma conta. Mesmo que o e-mail seja idêntico ao da conta autenticada, o ingresso externo não aparece em “Meus ingressos”. Isso não altera a capacidade de F05 consultar ingressos conforme seu próprio contrato.
 
+A lista é ordenada por `createdAt` decrescente (mais recente primeiro), com `ticketId` crescente como desempate determinístico. O filtro obrigatório é o `participantUserId` da sessão F01 junto ao canal `storefront`; não aceitar `participantUserId` vindo de query, form ou rota.
+
 Cada item visível contém evento, estado/rótulo em português e código único. Mapeamento de rótulos: `pending` → `pendente`; `confirmed` → `confirmado`; `declined` → `recusado`; `cancelled` → `cancelado`; `refunded` → `estornado`. `checkedIn` não é status e não é apresentado como uma transição de status nesta feature.
 
 ## 5. Contratos consumidos e fornecidos

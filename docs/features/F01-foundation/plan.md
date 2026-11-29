@@ -28,10 +28,11 @@ Arquivos comuns de bootstrap, schema e composição têm um único responsável 
 ### Task 0: Preparar o executor Docker para os testes
 
 **Arquivos:**
+
 - Criar/configurar: `package.json`, `package-lock.json`, `tsconfig.json`, `Dockerfile`, `compose.test.yaml`
 - Alvo dos comandos: serviço `test` de `compose.test.yaml`
 
-- [ ] **Etapa 1: Definir o container de teste** com Node.js LTS, dependências fixadas e comando Vitest; não adicionar ainda regras de signup, sessão ou autorização.
+- [ ] **Etapa 1: Criar a base de configuração se ainda não existir**: `package.json`, `package-lock.json`, `tsconfig.json`, `Dockerfile` e `compose.test.yaml`, com Node.js LTS, dependências fixadas, serviço `test` e comando Vitest. Como o baseline deste repositório não contém esses arquivos, esta tarefa deve criá-los antes das tarefas de comportamento; não adicionar ainda regras de signup, sessão ou autorização.
 - [ ] **Etapa 2: Validar configuração e execução do runner**
 
   Executar: `docker compose -f compose.test.yaml config -q && docker compose -f compose.test.yaml run --rm test npm exec vitest -- --version`
@@ -43,6 +44,7 @@ Os testes de comportamento das tarefas seguintes seguem o ciclo red-green: escre
 ### Task 1: Criar testes de cadastro e impedir elevação de papel
 
 **Arquivos:**
+
 - Criar teste: `tests/unit/identity/signup.test.ts`
 - Alvo de implementação: `src/modules/identity/routes.ts`, `src/modules/identity/password.ts`
 - Alvo de suporte: `src/db/migrations/001_identity.sql`
@@ -63,6 +65,7 @@ Os testes de comportamento das tarefas seguintes seguem o ciclo red-green: escre
 ### Task 2: Construir sessão persistente, rotação no login e logout invalidante
 
 **Arquivos:**
+
 - Criar teste: `tests/integration/identity/session.test.ts`
 - Alvos de implementação: `src/modules/identity/session-store.ts`, `src/modules/identity/routes.ts`, `src/modules/identity/auth-middleware.ts`, `src/app.ts`
 - Alvo de schema: `src/db/migrations/001_identity.sql`
@@ -83,6 +86,7 @@ Os testes de comportamento das tarefas seguintes seguem o ciclo red-green: escre
 ### Task 3: Proteger operações mutáveis por CSRF e papel
 
 **Arquivos:**
+
 - Criar testes: `tests/unit/security/csrf.test.ts`, `tests/integration/identity/organizer-guard.test.ts`
 - Alvos de implementação: `src/modules/identity/csrf.ts`, `src/modules/identity/auth-middleware.ts`, `src/app.ts`
 
@@ -102,6 +106,7 @@ Os testes de comportamento das tarefas seguintes seguem o ciclo red-green: escre
 ### Task 4: Implementar seed de identidade repetível
 
 **Arquivos:**
+
 - Criar teste: `tests/integration/db/seed.test.ts`
 - Alvos de implementação: `src/db/seed.ts`, `scripts/seed.mjs`, `src/db/migrations/001_identity.sql`
 
@@ -121,6 +126,7 @@ Os testes de comportamento das tarefas seguintes seguem o ciclo red-green: escre
 ### Task 5: Autenticar chave parceira antes do parser de corpo
 
 **Arquivos:**
+
 - Criar teste: `tests/contract/partner/auth-order.test.ts`
 - Alvos de implementação: `src/modules/identity/auth-middleware.ts`, `src/app.ts`, `src/config.ts`
 
@@ -140,6 +146,7 @@ Os testes de comportamento das tarefas seguintes seguem o ciclo red-green: escre
 ### Task 6: Fechar bootstrap, reinício, descida e gates
 
 **Arquivos:**
+
 - Criar testes: `tests/e2e/harness/restart.spec.ts`
 - Alvos de implementação: `package.json`, `package-lock.json`, `tsconfig.json`, `Dockerfile`, `compose.yaml`, `compose.test.yaml`, `.github/workflows/gates.yml`, `scripts/up.mjs`, `scripts/down.mjs`, `scripts/gates.mjs`, `scripts/seed.mjs`, `src/server.ts`, `src/config.ts`
 

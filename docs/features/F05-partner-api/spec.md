@@ -30,7 +30,7 @@ A adaptação HTTP transforma respostas de domínio de F02/F03 nos status e corp
 2. A autenticação ocorre antes de qualquer parser/validador do corpo. Portanto, uma requisição não autenticada com JSON malformado continua recebendo 401, nunca erro de parsing ou 422. A implementação não pode depender de um parser global que consuma/rejeite o corpo antes do middleware de autenticação.
 3. Respostas são JSON em UTF-8. Os corpos de erro abaixo contêm somente o campo `error`; respostas de sucesso não adicionam campos privados, mensagens de debug ou dados do comprador.
 4. IDs são strings opacas; sua gramática interna não é exposta como formato de negócio. ID de ticket malformado e ID inexistente têm o mesmo resultado externo: `404 ticket_not_found`.
-5. A API não oferece parâmetro de data, janela temporal, disponibilidade mínima ou filtro de eventos. Eventos publicados no passado permanecem listados enquanto não cancelados; a seleção segue somente o estado publicado/não cancelado definido pelo brief.
+5. A API não oferece parâmetro de data, janela temporal, disponibilidade mínima ou filtro de eventos. Eventos publicados no passado permanecem listados enquanto não cancelados; a seleção segue somente o estado publicado/não cancelado definido pelo brief. Listagem tem ordem determinística `startsAt` ascendente e, em empate, `id` ascendente.
 6. `availableSeats = max(capacity - pending - confirmed, 0)` para evento ativo. Recusados não ocupam vaga; cancelados têm zero vagas. O estado e as contagens vêm de F02/F03 e do PostgreSQL, não de cache independente da API.
 7. Um ingresso externo não aparece em “Meus ingressos” de participante por igualdade de e-mail. A rota de consulta omite e-mail e identidade do comprador.
 
@@ -58,6 +58,8 @@ A adaptação HTTP transforma respostas de domínio de F02/F03 nos status e corp
 
 `startsAt` preserva o instante e offset da data/hora do evento em ISO 8601; `priceCents` é inteiro em centavos; `availableSeats` é inteiro não negativo. Não há filtro por data. O evento publicado sem vagas aparece com `availableSeats: 0`, em vez de ser omitido.
 
+`startsAt` vem do modelo F02 em formato UTC ISO 8601 com sufixo `Z`, equivalente a offset `+00:00`. A ordenação estável usa o instante UTC ascendente e `id` ascendente para desempate.
+
 **Resposta 401:** `{"error":"unauthorized"}` para chave ausente, vazia ou inválida. Não há 404 para evento nesta rota: estados não publicáveis simplesmente não fazem parte do array.
 
 ### 4.2 POST /api/partner/events/{eventId}/purchases
@@ -73,7 +75,7 @@ A adaptação HTTP transforma respostas de domínio de F02/F03 nos status e corp
 { "buyerEmail": "ana@example.com", "cardNumber": "4000000000000001" }
 ```
 
-`buyerEmail` precisa ser um endereço de e-mail válido. `cardNumber` precisa conter exatamente 16 dígitos decimais. Campos ausentes, tipos diferentes, e-mail inválido, cartão curto/long ou não numérico, JSON vazio ou JSON malformado são inválidos. Validar o corpo não cria ingresso/job, não reserva vaga e não chama o gateway. A política para propriedades adicionais não faz parte do contrato fixo; veja “Questões de interface em aberto”.
+`buyerEmail` precisa ser um endereço de e-mail válido. `cardNumber` precisa conter exatamente 16 dígitos decimais. Campos ausentes, tipos diferentes, e-mail inválido, cartão curto/long ou não numérico, JSON vazio ou JSON malformado são inválidos. `Content-Type` ausente ou diferente de `application/json` e propriedades adicionais também são rejeitados como `422 invalid_request`. Validar o corpo não cria ingresso/job, não reserva vaga e não chama o gateway. O objeto aceita exatamente os dois campos especificados.
 
 **Ordem obrigatória após a autenticação:**
 
@@ -135,9 +137,8 @@ Os campos são exatamente `ticketId`, `code`, `eventId`, `status` e `checkedIn`.
 
 Não registrar cabeçalho `X-Api-Key`, chave em mensagens de erro, corpo de cartão ou número integral do cartão. Se houver diagnóstico de validação, registrar somente nomes de campos/categoria, sem valores. A resposta não reflete o e-mail do comprador. Logs podem registrar rota, status HTTP, duração e IDs internos não secretos, respeitando a política comum do projeto.
 
-## 7. Questões de interface em aberto
+## 7. Decisões de integração fechadas
 
-1. A listagem não define ordenação; contrato não permite que o avaliador dependa de uma ordem específica. A ordem será definida pelo provedor F02 quando a integração for fechada.
-2. O brief fornece um exemplo de `startsAt` com offset, mas não fixa a política de fuso. A resposta deve representar o instante real em ISO 8601 com offset; a escolha global de fuso continua sendo do produto.
-3. O brief não fixa o tratamento de propriedades JSON adicionais nem o erro para `Content-Type` ausente/incorreto. Só são normativos os campos exigidos e os status/corpos explicitados acima; decidir a política na integração e mantê-la consistente.
-4. O estado de pagamentos e o atraso são definidos pelo gateway F03; não há endpoint para aguardar pagamento nem prazo adicional de atualização nesta API.
+1. Datas do domínio são normalizadas para UTC ISO 8601 com sufixo `Z`; a API devolve essa representação sem alterar o instante.
+2. Propriedades JSON adicionais e `Content-Type` ausente/incorreto são rejeitados com `422 invalid_request`, depois da autenticação.
+3. O estado de pagamentos e o atraso são definidos pelo gateway F03; não há endpoint para aguardar pagamento nem prazo adicional de atualização nesta API.

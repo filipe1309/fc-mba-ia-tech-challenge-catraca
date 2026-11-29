@@ -41,16 +41,16 @@ F03 exige que o registro de evento usado pelo serviço contenha `id`, `organizer
 | `event_id` | UUID, FK `events(id)`, NOT NULL, índice | Evento vendido |
 | `participant_user_id` | UUID, FK para usuário, NULL permitido | Participante autenticado da vitrine; NULL para venda de parceiro |
 | `buyer_email` | texto, NOT NULL | E-mail validado do comprador; não concede acesso a “Meus ingressos” |
-| `channel` | enum/check `storefront | partner`, NOT NULL | Canal de origem |
+| `channel` | enum/check `storefront` ou `partner`, NOT NULL | Canal de origem |
 | `code` | texto, NOT NULL, UNIQUE | Código de check-in gerado aleatoriamente |
-| `status` | enum/check `pending | confirmed | declined | cancelled | refunded`, NOT NULL | Estado do ingresso |
+| `status` | enum/check com valores `pending`, `confirmed`, `declined`, `cancelled` ou `refunded`, NOT NULL | Estado do ingresso |
 | `checked_in` | boolean, NOT NULL, default false | Informação independente do estado |
 | `price_paid_cents` | inteiro > 0, NOT NULL | Preço congelado no instante da compra; nunca atualizado por edição do evento |
 | `created_at` | timestamptz, NOT NULL | Criação da reserva |
 | `updated_at` | timestamptz, NOT NULL | Última transição do ingresso |
 | `checked_in_at` | timestamptz, NULL | Instante do primeiro check-in; permanece como histórico em cancelamento |
 
-Constraints adicionais: índice `(event_id, status)` para ocupação/contagens; índice `(event_id, id)` para locks ordenados; índice por `participant_user_id` para ingressos internos. `participant_user_id` é NULL exatamente para canal `partner` e preenchido para canal `storefront`. Código é único globalmente. Não guardar `card_number`, PAN, últimos dígitos, CVV ou qualquer fragmento do cartão.
+Constraints adicionais: índice `(event_id, status)` para ocupação/contagens; índice `(event_id, id)` para locks ordenados; índice por `participant_user_id` para ingressos internos. CHECK obrigatório: `(channel = 'partner' AND participant_user_id IS NULL) OR (channel = 'storefront' AND participant_user_id IS NOT NULL)`. O `participant_user_id` é NULL exatamente para canal `partner` e preenchido para canal `storefront`. Código é único globalmente. Não guardar `card_number`, PAN, últimos dígitos, CVV ou qualquer fragmento do cartão.
 
 ### 3.3 `payment_jobs`
 
@@ -58,8 +58,8 @@ Constraints adicionais: índice `(event_id, status)` para ocupação/contagens; 
 | --- | --- | --- |
 | `id` | UUID, PK | ID interno do job |
 | `ticket_id` | UUID, FK `tickets(id)`, NOT NULL, UNIQUE | Um job por ingresso |
-| `state` | enum/check `pending | completed | cancelled`, NOT NULL | Estado do job |
-| `outcome` | enum/check `approved | declined`, NOT NULL | Resposta determinística do simulador, imutável depois do INSERT |
+| `state` | enum/check com valores `pending`, `completed` ou `cancelled`, NOT NULL | Estado do job |
+| `outcome` | enum/check com valores `approved` ou `declined`, NOT NULL | Resposta determinística do simulador, imutável depois do INSERT |
 | `due_at` | timestamptz, NOT NULL | Instante elegível para liquidação; imutável depois do INSERT |
 | `created_at` | timestamptz, NOT NULL | Instante de criação |
 | `completed_at` | timestamptz, NULL | Instante de aplicação de resultado, apenas em `completed` |
@@ -114,6 +114,8 @@ getEventSalesSummary({ eventId })
   -> { confirmed, pending, checkIns, availableSeats, revenueCents, refunded }
 ```
 
+Tipos TypeScript das projeções: `TicketStatus = 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'refunded'`; `PurchaseResult = { ticketId: string; code: string; eventId: string; status: 'pending'; pricePaidCents: number }`; `EventSalesSummary = { confirmed: number; pending: number; checkIns: number; availableSeats: number; revenueCents: number; refunded: number }`. Todos os valores de contagem são inteiros não negativos. `availableSeats` é zero para evento cancelado e, caso contrário, `max(capacity - pending - confirmed, 0)`.
+
 `purchaseTicket` exige `channel=storefront` com `participantUserId` validado pelo provedor de sessão F01, ou `channel=partner` sem `participantUserId`; combinações incoerentes dão erro de domínio antes de persistência. `buyerEmail` é validado no limite HTTP e revalidado no serviço. `cardNumber` serve apenas à validação de 16 dígitos e à simulação transitória; não é copiado para entity/DTO/log. Erros de domínio estáveis incluem `invalid_purchase`, `event_not_available`, `sold_out`, `capacity_below_occupancy`, `event_not_editable` e `ticket_not_found`; F04/F05 traduzem esses erros conforme seus próprios contratos, sem reimplementar invariantes.
 
 F03 não promete nomes de rotas privadas. O consumidor não escreve diretamente em `tickets` nem `payment_jobs`. Queries administrativas somente leitura podem usar projeções do serviço.
@@ -145,7 +147,17 @@ Uma chamada repetida não desfaz nem reexecuta transições. Edição, publicaç
 
 ### 5.4 Check-in e leitura do painel — F03-AC05/07
 
-Check-in bloqueia primeiro o evento, depois procura/bloqueia ticket do código sob aquele evento. A ordem das respostas deve ser exatamente R10: código inexistente/de outro evento; evento cancelado; ticket não confirmado; ticket já utilizado; entrada liberada. Para resultado liberado, condicionar update a `status='confirmed' AND checked_in=false`; set `checked_in=true` e `checked_in_at`. Lock de evento torna check-in exclusivo com cancelamento e evita dupla entrada. Check-in não adquire lock de job.
+Check-in bloqueia primeiro o evento, depois procura/bloqueia ticket do código sob aquele evento. A primeira condição verdadeira, na ordem exata de R10, determina o resultado:
+
+| Ordem | Condição | `result` literal |
+| --- | --- | --- |
+| 1 | Código inexistente ou ingresso associado a outro evento | `Ingresso inválido para este evento` |
+| 2 | Evento cancelado | `Evento cancelado` |
+| 3 | Ingresso não confirmado | `Ingresso não confirmado` |
+| 4 | Ingresso já utilizado | `Ingresso já utilizado` |
+| 5 | Nenhuma condição anterior | `Entrada liberada` |
+
+Para resultado liberado, condicionar update a `status='confirmed' AND checked_in=false`; set `checked_in=true` e `checked_in_at`. Uma nova tentativa para ingresso usado retorna `Ingresso já utilizado` sem novo efeito; código de outro evento é inválido mesmo se o evento atual estiver cancelado. Lock de evento torna check-in exclusivo com cancelamento e evita dupla entrada. Check-in não adquire lock de job.
 
 Painel lê uma agregação consistente de tickets e evento; `availableSeats = 0` se cancelado, senão `capacity - COUNT(pending, confirmed)`; `revenueCents` soma `price_paid_cents` somente de `confirmed`; `confirmed` inclui check-in; `checkIns` conta `confirmed AND checked_in`; `refunded` conta estornados. Evento cancelado sempre projeta `checkIns=0` e `availableSeats=0`; `declined` não entra em ocupação/receita.
 
@@ -153,7 +165,7 @@ Painel lê uma agregação consistente de tickets e evento; `availableSeats = 0`
 
 O worker procura candidatos `state='pending' AND due_at <= clock_timestamp()` pelo índice parcial. A consulta de candidatos é somente leitura e não mantém lock/lease de job: um candidato pode ficar obsoleto entre seleção e liquidação, e o protocolo abaixo sempre revalida. Cada candidato é processado em transação independente, sem bloqueio em lote.
 
-Para cada candidato: começar `READ COMMITTED`; bloquear evento `FOR UPDATE`; bloquear ticket `FOR UPDATE`; só então bloquear job `FOR UPDATE`. Revalidar dentro da transação os predicados `job.state='pending'`, `job.due_at <= clock_timestamp()`, `ticket.status='pending'`, `ticket.event_id=event.id`, `event.status='published'` e relação `job.ticket_id=ticket.id`. Se todos valem, aplicar `outcome`: ticket vai a `confirmed` ou `declined`, job vai a `completed` e `completed_at` é preenchido, tudo no mesmo commit. Se evento estiver cancelado ou ticket já for terminal, nunca aplicar `outcome`; caso job ainda esteja pendente, terminalizá-lo `cancelled` com motivo apropriado. Se `due_at` ainda não venceu ou job já terminal, não alterar ticket nem resultado. Candidatos em que o registro relacionado não exista são erro de integridade observável, não motivo para fabricar ticket.
+Para cada candidato: começar `READ COMMITTED`; bloquear evento `FOR UPDATE`; bloquear ticket `FOR UPDATE`; só então bloquear job `FOR UPDATE`. Revalidar dentro da transação os predicados `job.state='pending'`, `job.due_at <= clock_timestamp()`, `ticket.status='pending'`, `ticket.event_id=event.id`, `event.status='published'` e relação `job.ticket_id=ticket.id`. Se todos valem, aplicar `outcome`: ticket vai a `confirmed` ou `declined`, job vai a `completed` e `completed_at` é preenchido, tudo no mesmo commit. Se evento estiver cancelado ou ticket já for terminal, nunca aplicar `outcome`; caso job ainda esteja pendente, terminalizá-lo `cancelled` com motivo apropriado. Se `due_at` ainda não venceu ou job já terminal, não alterar ticket nem resultado. Candidatos em que o registro relacionado não exista são erro de integridade observável, não motivo para fabricar ticket. A descoberta de candidatos nunca bloqueia jobs; uma lista pode ficar obsoleta e deve ser totalmente revalidada depois de adquirir os locks, nessa ordem.
 
 Cancelamento e worker seguem a mesma ordem evento→ticket→job. Se worker confirma primeiro, o cancelamento subsequente transforma o ticket em `refunded`; se cancelamento vence, marca ticket/job terminais e o worker não aplica a resposta. Para recusa, settlement primeiro resulta em `declined`, que cancelamento preserva; cancelamento primeiro resulta em `cancelled`, sem aplicação tardia da recusa.
 

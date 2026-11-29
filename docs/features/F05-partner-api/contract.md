@@ -22,7 +22,7 @@
 - Chave ausente/vazia/incorreta: `401 {"error":"unauthorized"}`.
 - Compra: validação do corpo `422 {"error":"invalid_request"}`; evento inexistente/draft/cancelado `404 {"error":"event_not_available"}`; evento ativo sem vaga `409 {"error":"sold_out"}`; compra reservada `202 {"ticketId":"<id gerado>","code":"<código gerado>","status":"pending"}` com somente esses campos.
 - Ticket inválido ou inexistente: `404 {"error":"ticket_not_found"}`. Ticket existente retorna exatamente `ticketId`, `code`, `eventId`, `status`, `checkedIn`.
-- Listagem: array de `{id,name,startsAt,priceCents,availableSeats}`. Somente publicado/não cancelado, mas evento esgotado continua presente com vagas zero. Sem parâmetro/filtro de data.
+- Listagem: array de `{id,name,startsAt,priceCents,availableSeats}`. Somente publicado/não cancelado, mas evento esgotado continua presente com vagas zero. Sem parâmetro/filtro de data; ordenada por início ascendente e `id` ascendente.
 - Estados de ingresso válidos: `pending`, `confirmed`, `declined`, `cancelled`, `refunded`; `checkedIn` é booleano independente.
 - Campos, corpos, mensagens e statuses não variam conforme canal de origem. E-mail do comprador não é exposto nem usado para associação a participante.
 
@@ -35,7 +35,7 @@
 | Requisição | `GET /api/partner/events` |
 | Cabeçalho obrigatório | `X-Api-Key: <chave demonstrativa válida>` |
 | Corpo da requisição | Nenhum. |
-| 200 | Array JSON (ou `[]` se não houver eventos elegíveis). Cada evento tem exatamente `id`, `name`, `startsAt`, `priceCents`, `availableSeats`; exemplo: `[ {"id":"evt_8f2k","name":"Jazz no Porão","startsAt":"2026-12-05T21:00:00-03:00","priceCents":10000,"availableSeats":0} ]`. Inclui evento publicado esgotado com zero; exclui draft/cancelado; sem filtro por data. |
+| 200 | Array JSON (ou `[]` se não houver eventos elegíveis). Cada evento tem exatamente `id`, `name`, `startsAt`, `priceCents`, `availableSeats`; exemplo: `[ {"id":"evt_8f2k","name":"Jazz no Porão","startsAt":"2026-12-05T21:00:00Z","priceCents":10000,"availableSeats":0} ]`. `startsAt` é UTC ISO 8601 (`Z`); ordena por instante ascendente e `id` ascendente. Inclui evento publicado esgotado com zero; exclui draft/cancelado; sem filtro por data. |
 | 401 | `{"error":"unauthorized"}` para chave ausente, vazia ou inválida. |
 
 ### 3.2 Compra unitária
@@ -44,7 +44,7 @@
 | --- | --- |
 | Requisição | `POST /api/partner/events/{eventId}/purchases` |
 | Cabeçalhos obrigatórios | `X-Api-Key: <chave demonstrativa válida>` e `Content-Type: application/json`. |
-| Payload | `{"buyerEmail":"ana@example.com","cardNumber":"4000000000000001"}`; ambos strings, e-mail válido, cartão com exatamente 16 dígitos decimais. |
+| Payload | `{"buyerEmail":"ana@example.com","cardNumber":"4000000000000001"}`; ambos strings, e-mail válido, cartão com exatamente 16 dígitos decimais; somente esses campos e `Content-Type: application/json` são aceitos. |
 | 202 | `{"ticketId":"tkt_51xq","code":"K7Q2M9XA","status":"pending"}`; exatamente esses três campos, após commit da reserva real F03 e sem esperar gateway. |
 | 401 | `{"error":"unauthorized"}` para chave ausente, vazia ou inválida; auth ocorre antes do parsing, inclusive para JSON malformado. |
 | 422 | `{"error":"invalid_request"}` para JSON malformado, campo obrigatório ausente, tipo inválido, e-mail inválido ou cartão diferente de 16 dígitos. |
@@ -97,7 +97,7 @@
 | C-16 | Com K_VALID e evento ativo com vaga, enviar `{ "buyerEmail":"ana@example.com", "cardNumber":"4000000000000003" }`. | `202`; JSON contém somente `ticketId`, `code`, `status`; status é `pending`; a compra retorna sem esperar gateway. Ticket e job existem no PostgreSQL após o commit. |
 | C-17 | Com K_VALID, para evento de cada estado draft, cancelado e ID inexistente, enviar payload válido. | Cada caso `404 {"error":"event_not_available"}`; não cria ticket/job nem ocupa vaga. |
 | C-18 | Criar evento publicado lotado e enviar payload válido. | `409 {"error":"sold_out"}`; sem ticket/job adicional. |
-| C-19 | Autenticado, repetir os payloads abaixo em evento válido e, quando indicado, já lotado: campo `buyerEmail` ausente; `cardNumber` ausente; e-mail malformado; cartão com 15 dígitos; cartão com 17 dígitos; cartão com letra; valores não-string; corpo vazio; JSON truncado. | Cada caso `422 {"error":"invalid_request"}`; sem ticket/job, chamada ao gateway ou consumo de vaga. JSON malformado também resulta 422 após auth. |
+| C-19 | Autenticado, repetir os payloads abaixo em evento válido e, quando indicado, já lotado: campo `buyerEmail` ausente; `cardNumber` ausente; e-mail malformado; cartão com 15 dígitos; cartão com 17 dígitos; cartão com letra; valores não-string; corpo vazio; JSON truncado; campo adicional; `Content-Type` ausente ou diferente de `application/json`. | Cada caso `422 {"error":"invalid_request"}`; sem ticket/job, chamada ao gateway ou consumo de vaga. JSON malformado também resulta 422 após auth. |
 | C-20 | Combinar body inválido com ID de evento inexistente, draft e cancelado. | Todos retornam 422, comprovando que corpo é validado antes da disponibilidade. |
 | C-21 | Combinar body inválido com evento publicado esgotado. | Retorna 422, não 409. |
 | C-22 | Combinar body válido com ID inexistente, draft e cancelado, incluindo evento cancelado e cheio antes do cancelamento. | Retorna 404 em todos, não 409. |
@@ -132,10 +132,10 @@
 
 | ID | Preparação e ação | Resultado obrigatório |
 | --- | --- | --- |
-| C-39 | **Rodada 1:** criar por F02 um evento novo, publicado, lotação 5 e nenhum ticket ocupado; enviar 30 POSTs simultâneos pela API HTTP real, com 30 e-mails válidos distintos e todos usando cartão final `0003` (aprovação simulada lenta, 30–40 segundos). Completar a rajada antes de 30 segundos, sem mock do gateway, para que nenhuma liquidação libere vaga durante o lote. | Exatamente 5 respostas 202 e 25 respostas 409; zero 500/outros status. No PostgreSQL real, exatamente cinco tickets pending+confirmed ocupam o evento após o lote; nenhum excede lotação. |
-| C-40 | **Rodada 2:** criar evento novo distinto, mesmo estado e lotação 5; repetir as 30 requisições simultâneas com cartão final `0003`, antes de 30 segundos, sem reusar a primeira rodada ou seus tickets. | Novamente exatamente cinco 202, 25 409 e zero 500/outros; ocupação persistida exatamente cinco. |
+| C-39 | **Rodada 1:** criar por F02 um evento novo, publicado, lotação 5 e nenhum ticket ocupado; configurar perfil explícito de teste para manter jobs sem liquidação até o fim da rajada (worker pausado ou relógio controlado), sem substituir `purchaseTicket`, F05, F02 ou PostgreSQL por mocks; enviar 30 POSTs simultâneos reais com e-mails distintos. | Exatamente 5 respostas 202 e 25 respostas 409; zero 500/outros status. No PostgreSQL real, exatamente cinco tickets pending ocupam o evento após o lote; nenhum excede lotação. O perfil é exclusivo da suíte de teste e não altera timings do modo padrão. |
+| C-40 | **Rodada 2:** evento novo distinto, mesmo estado e lotação 5; repetir as 30 requisições no mesmo perfil controlado, sem reusar estado da primeira rodada. | Novamente exatamente cinco 202, 25 409 e zero 500/outros; ocupação persistida exatamente cinco. |
 | C-41 | Nas duas rodadas, confirmar cabeçalho válido em cada request, rota F05 real, evento F02 real, transação/reserva F03 real e conexão PostgreSQL; consultar estado após todas as respostas. | Evidência mostra que nenhuma camada relevante foi mockada e que eventos são independentes; não basta contar códigos HTTP de cliente simulado. |
-| C-42 | Repetir a execução completa dos testes concorrentes em processo isolado, sem compartilhar DB mutável com outros avaliadores. | As duas rodadas permanecem reproduzíveis; nenhum resultado depende de uma única execução de sorte ou de alteração de sleeps para passar. |
+| C-42 | Repetir a execução completa dos testes concorrentes em processo isolado, sem compartilhar DB mutável com outros avaliadores. Em avaliação separada, executar os timings reais do gateway padrão conforme contrato F03. | As duas rodadas permanecem reproduzíveis; nenhum resultado depende de uma única execução de sorte ou de alteração de sleeps para passar. Os timings reais são avaliados no perfil padrão, nunca substituídos pelo perfil de concorrência. |
 
 ## 5. Cobertura dos critérios F05 e cross-feature
 

@@ -45,7 +45,6 @@ Senhas de seed: usar os valores locais listados no README final a partir das def
 | F01-T03 — Sessão, CSRF e logout | Fazer login; comparar identificador de sessão pré/pós autenticação; inspecionar cookie; reiniciar somente processo web preservando banco e reapresentar cookie; enviar POST sem/com CSRF; fazer logout e reapresentar cookie antigo. | ID muda no login; cookie `HttpOnly`, `SameSite=Lax` e `Secure` em HTTPS; sessão persiste após reinício até expirar/invalidar; POST mutável sem CSRF é negado e com token válido passa; logout remove registro e cookie anterior não autoriza; `GET` não realiza logout. |
 | F01-T04 — Guard de organizador / R13 | Com visitante, participante e organizador, chamar rota-canário protegida por `requireOrganizer`; observar marcador do handler e corpo da resposta. Fazer signup com papel forjado e repetir. | Visitante e participante são negados antes do handler, sem dados; organizador autenticado passa pelo gate de papel; signup forjado não passa. O guard não é tratado como autorização de propriedade; consumidores fazem essa checagem. |
 | F01-T05 — Ordem da chave de parceiro | Em router de contrato de F01, enviar à rota protegida um POST com JSON malformado sem chave, com chave errada e com chave válida. Verificar os marcadores de entrada no parser/handler. | Sem chave e chave errada retornam exatamente status `401` e corpo `{"error":"unauthorized"}` sem chegar ao parser/handler; chave válida avança ao parser e erro JSON é classificado como parsing, nunca `401`. Cabeçalho, chave e corpo não aparecem em logs. |
-| F01-T06 — Contratos reais dos consumidores | Depois de F02–F06 integrados, rodar os alvos de contrato CF01, CF02, CF04, CF07 e CF10 listados na seção 4 com stack e banco reais. | Cada consumidor exercita sessão/identidade/middleware reais de F01, passa seu cenário e demonstra comportamento cross-feature. Mocks de F01 invalidam o item. |
 
 ## 4. Alvos de teste e procedimentos cross-feature
 
@@ -90,11 +89,11 @@ Registrar um bloco por item e por execução. Evidência observada deve vir da s
 | F01-AC03 (R13) | F01-T02, F01-T03, F01-T04 | CF01 (F02), CF10 (F06) | F01 impõe papel; F02/F06 provam escopo por proprietário e não exposição em URL/lista/ação. |
 | F01-AC04 | F01-T05 | CF07 (F05) | F01 autentica antes do parser; F05 instala o middleware nas três rotas reais. |
 
-CF01, CF02, CF04, CF07 e CF10 devem também constar do relatório do respectivo consumidor e usar F01 real. Sua execução depende da integração das features indicadas; resultado ausente permanece não avaliado, nunca presumido aprovado.
+CF01, CF02, CF04, CF07 e CF10 são avaliados nos contratos e relatórios dos respectivos consumidores, sempre usando F01 real. Sua execução depende da integração das features indicadas; resultado ausente permanece não avaliado, nunca presumido aprovado. Esses itens não bloqueiam a avaliação isolada dos critérios próprios F01-AC01 a F01-AC04.
 
 ## 7. Dependências e estado de avaliação
 
 - F01 é Wave 1 e não consome feature de produto.
 - CF01 requer F02; CF02 requer F03; CF04 requer F04; CF07 requer F05; CF10 requer F06. A ordem segue o grafo do PRD: F01 → F02 → F03 → consumidores F04/F05/F06.
-- A avaliação independente de F01 pode aprovar os itens próprios F01-T01 a F01-T05 após implementação. F01-T06 e os cinco CF só ficam aprovados quando consumidores integrados forem exercitados com F01 real.
+- A avaliação independente de F01 pode aprovar os itens próprios F01-T01 a F01-T05 após implementação. Os CF ficam pendentes nos respectivos consumidores até integração e execução com F01 real.
 - Nenhuma evidência, execução, aprovação ou implementação é declarada neste baseline documental.
