@@ -25,7 +25,7 @@ const purchaseTemplate = `<!doctype html>
 
 const ticketsTemplate = `<!doctype html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Meus ingressos · Catraca</title></head>
-<body><main><a href="/">Voltar aos eventos</a><h1>Meus ingressos</h1><% if (tickets.length === 0) { %><p>Você ainda não possui ingressos.</p><% } %>
+<body><main><a href="/">Voltar aos eventos</a><h1>Meus ingressos</h1><form method="post" action="/logout"><input type="hidden" name="_csrf" value="<%= csrfToken %>"><button type="submit">Sair</button></form><% if (tickets.length === 0) { %><p>Você ainda não possui ingressos.</p><% } %>
 <ul><% for (const ticket of tickets) { %><li><article><h2><%= ticket.eventName %></h2><p><time datetime="<%= ticket.eventStartsAt %>"><%= ticket.eventStartsAt %></time></p><p>Status: <%= ticket.label %></p><p>Código: <%= ticket.code %></p></article></li><% } %></ul></main></body></html>`;
 
 const purchaseResultTemplate = `<!doctype html>
@@ -44,8 +44,8 @@ export function renderPurchaseForm(event: StorefrontEvent, csrfToken: string, er
   return ejs.render(purchaseTemplate, { event, csrfToken, error });
 }
 
-export function renderParticipantTickets(tickets: readonly ParticipantTicket[]): string {
-  return ejs.render(ticketsTemplate, { tickets });
+export function renderParticipantTickets(tickets: readonly ParticipantTicket[], csrfToken: string): string {
+  return ejs.render(ticketsTemplate, { tickets, csrfToken });
 }
 
 export function renderPurchaseResult(ticket: ParticipantTicket): string {

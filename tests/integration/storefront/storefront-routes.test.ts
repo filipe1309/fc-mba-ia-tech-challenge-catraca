@@ -305,4 +305,57 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
     const stored = await pool.query<{ status: string }>('SELECT status FROM tickets WHERE id = $1', [ticketId]);
     expect(stored.rows).toEqual([{ status: 'confirmed' }]);
   });
+
+  it('provides a CSRF-protected logout form and invalidates the participant session', async () => {
+    const app = createApp();
+    const buyer = await loginParticipant(app);
+    const ticketsPage = await buyer.get('/my/tickets').expect(200);
+    expect(ticketsPage.text).toContain('action="/logout"');
+    const logoutToken = csrfFrom(ticketsPage.text);
+
+    await buyer.post('/logout').type('form').send({ _csrf: logoutToken }).expect(303);
+    await buyer.get('/my/tickets').set('Accept', 'text/html').expect(303).expect('Location', '/login');
+  });
+
+  it('rejects purchase and logout posts without CSRF and leaves the participant session intact', async () => {
+    const app = createApp();
+    const eventId = await createEvent(1);
+    const buyer = await loginParticipant(app);
+
+    await buyer.post(`/events/${eventId}/purchases`).type('form').send({ cardNumber: '1111111111110001' }).expect(403);
+    await buyer.post('/logout').type('form').send({}).expect(403);
+    await buyer.get('/my/tickets').expect(200);
+
+    const counts = await pool.query<{ tickets: number; jobs: number }>(
+      `SELECT (SELECT count(*)::int FROM tickets WHERE event_id = $1) AS tickets,
+              (SELECT count(*)::int FROM payment_jobs j JOIN tickets t ON t.id = j.ticket_id WHERE t.event_id = $1) AS jobs`,
+      [eventId],
+    );
+    expect(counts.rows).toEqual([{ tickets: 0, jobs: 0 }]);
+  });
+
+  it('removes canceled events from the storefront and renders a confirmed ticket as refunded', async () => {
+    const app = createApp();
+    const eventId = await createEvent(1);
+    const event = await pool.query<{ name: string }>('SELECT name FROM events WHERE id = $1', [eventId]);
+    const buyer = await loginParticipant(app);
+    const form = await buyer.get(`/events/${eventId}/purchases/new`).expect(200);
+    const purchase = await buyer.post(`/events/${eventId}/purchases`).type('form').send({
+      _csrf: csrfFrom(form.text),
+      cardNumber: '1111111111110001',
+    }).expect(303);
+
+    await new Promise((resolve) => setTimeout(resolve, 2_700));
+    const ticketing = new TicketingService(new TicketingRepository(pool));
+    await new PaymentWorker(new TicketingRepository(pool)).processDueJobs(eventId);
+    await ticketing.cancelEvent({ eventId, organizerId });
+
+    const publicEvents = await buyer.get('/').expect(200);
+    expect(publicEvents.text).not.toContain(event.rows[0]!.name);
+    const tickets = await buyer.get('/my/tickets').expect(200);
+    expect(tickets.text).toContain('estornado');
+    const ticketId = purchase.headers.location.split('/').at(-1)!;
+    const ticket = await pool.query<{ status: string }>('SELECT status FROM tickets WHERE id = $1', [ticketId]);
+    expect(ticket.rows).toEqual([{ status: 'refunded' }]);
+  });
 });

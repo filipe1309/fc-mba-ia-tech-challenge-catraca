@@ -140,7 +140,7 @@ export function createStorefrontRouter(options: StorefrontRouterOptions): Router
     }
   });
 
-  router.get('/my/tickets', requireParticipant, async (req, res, next) => {
+  router.get('/my/tickets', requireParticipant, csrfTokenForForm, async (req, res, next) => {
     try {
       const participantId = req.authPrincipal?.userId;
       if (!participantId) {
@@ -148,7 +148,7 @@ export function createStorefrontRouter(options: StorefrontRouterOptions): Router
         return;
       }
       res.set('Cache-Control', 'private, no-store');
-      renderHtml(res, renderParticipantTickets(await storefront.listParticipantTickets(participantId)));
+      renderHtml(res, renderParticipantTickets(await storefront.listParticipantTickets(participantId), res.locals.csrfToken ?? ''));
     } catch (error) {
       next(error);
     }
