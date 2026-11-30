@@ -8,6 +8,9 @@ import { csrfProtection } from './modules/identity/csrf.js';
 import { createIdentityRouter } from './modules/identity/routes.js';
 import { createSessionMiddleware } from './modules/identity/session-store.js';
 import { createEventsRouter } from './modules/events/events.routes.js';
+import { TicketingService } from './modules/ticketing/application/ticketing-service.js';
+import { TicketingRepository } from './modules/ticketing/infrastructure/ticketing-repository.js';
+import { TicketingMetrics } from './modules/ticketing/infrastructure/ticketing-metrics.js';
 
 export interface AppOptions {
   config?: AppConfig;
@@ -45,6 +48,11 @@ export function createApp(options: AppOptions = {}): express.Express {
     }),
   );
   app.use(csrfProtection);
+
+  const ticketingMetrics = new TicketingMetrics();
+  const ticketingRepository = new TicketingRepository(database, ticketingMetrics);
+  const ticketingService = new TicketingService(ticketingRepository, { metrics: ticketingMetrics });
+  app.locals.ticketing = Object.freeze({ service: ticketingService, metrics: ticketingMetrics });
 
   app.get('/health', async (_req, res) => {
     try {

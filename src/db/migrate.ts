@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { Pool as PgPool } from 'pg';
 import { pool } from './pool.js';
 
-const migrationFiles = ['001_identity.sql', '002_events.sql'] as const;
+const migrationFiles = ['001_identity.sql', '002_events.sql', '003_ticketing.sql'] as const;
 
 export async function runMigrations(database: PgPool = pool): Promise<void> {
   const client = await database.connect();
