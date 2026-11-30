@@ -220,3 +220,5 @@ As métricas devem ser consultáveis pelo adaptador de telemetria previsto pelo 
 | F03-AC07 | §§ 2, 3.4, 5, 7; rollback, ordem universal, corridas, workers concorrentes/reiniciados e auditabilidade |
 
 Riscos cobertos pelo contrato: mudança acidental da ordem de locks; regressão a isolamento inadequado ou count combinado/pré-lock; erro de privacy/logging; job órfão; update tardio de ticket terminal; handler duplicar regra para um canal; medição de compra incluir a espera do gateway; cancelamento não marcar jobs pendentes. Não se considera o trabalho concluído enquanto os cenários do contrato não forem executados; esta spec não afirma resultados de teste.
+
+O aceite segue dois checkpoints, sem dependência circular: (1) F03 está pronta como provedora quando AC01–07 e CF02/CF03 forem aprovados com provedores reais F01/F02, permitindo iniciar F04/F05/F06; nesse checkpoint, CF06/CF09/CF12 continuam `BLOCKED`, não aprovados; (2) os três CF só são aceitos após a Wave 4 integrada, com testes reais dos consumidores e novos relatórios independentes. Aprovar prontidão de F03 não significa aceitação ponta a ponta nem conclusão global.

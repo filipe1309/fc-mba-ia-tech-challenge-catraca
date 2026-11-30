@@ -301,7 +301,8 @@ Cada plano de feature detalhará arquivos, passos pequenos, comandos e resultado
 - [ ] Registrar ADRs de concorrência e jobs duráveis.
 - [ ] Implementar reserva/preço/edição/cancelamento e gateway, paralelizando somente componentes isoláveis com contratos estáveis.
 - [ ] Integrar e executar testes PostgreSQL reais, concorrência e disputas entre operações.
-- [ ] Avaliar, corrigir, aprovar e integrar por PR.
+- [ ] Avaliar F03 como provedora: exigir AC01–07 e CF02/CF03 com F01/F02 reais; registrar CF06/CF09/CF12 como `BLOCKED` enquanto os consumidores ainda não existem.
+- [ ] Corrigir, aprovar o checkpoint de prontidão de consumo e integrar F03 por PR; essa aprovação não equivale à aceitação cross-feature nem à conclusão global.
 - [ ] Congelar os serviços comuns consumidos pela Wave 4.
 
 ### Wave 4 — F04, F05 e F06, após F03 aprovada e integrada
@@ -312,6 +313,7 @@ Cada plano de feature detalhará arquivos, passos pequenos, comandos e resultado
 - [ ] Coordenador acompanha bloqueios sem invadir ownership ou serializar desnecessariamente.
 - [ ] Avaliar contratos prontos em paralelo, usando provedores reais e ambientes isolados.
 - [ ] Integrar PRs sequencialmente com gates após cada merge.
+- [ ] Depois da integração, avaliar CF06/CF09/CF12 com consumidores F04/F05/F06 e provedores reais; gerar relatórios independentes novos, sem sobrescrever o checkpoint ou relatórios anteriores.
 - [ ] Executar itens combinados, inclusive CF12 e os dois canais, com avaliadores novos após integração quando necessário.
 - [ ] Se um item obrigatório depender da integração, não marcar a feature como concluída antes dessa avaliação.
 - [ ] Conferir links dos PRs e sobreposição dos commits exclusivos.
