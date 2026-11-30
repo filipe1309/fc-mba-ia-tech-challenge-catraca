@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
 import { seedDemoUsers } from '../../../src/db/seed.js';
+import { createApp as createProductApp } from '../../../src/app.js';
 import { createSessionMiddleware } from '../../../src/modules/identity/session-store.js';
 import { csrfProtection } from '../../../src/modules/identity/csrf.js';
 import { createIdentityRouter } from '../../../src/modules/identity/routes.js';
@@ -93,6 +94,17 @@ async function loginParticipant(app: express.Express) {
 }
 
 describe('F04 storefront routes with F01, F02, and F03 providers', () => {
+  it('is mounted in the production application composition', async () => {
+    const app = createProductApp();
+    const eventId = await createEvent(2);
+    const event = await pool.query<{ name: string }>('SELECT name FROM events WHERE id = $1', [eventId]);
+
+    const catalog = await request(app).get('/').set('Accept', 'text/html').expect(200);
+    expect(catalog.text).toContain(event.rows[0]!.name);
+    await request(app).get(`/events/${eventId}/purchases/new`).set('Accept', 'text/html')
+      .expect(303).expect('Location', '/login');
+  });
+
   it('delegates public participant registration through F01 without allowing role elevation', async () => {
     const app = createApp();
     const client = request.agent(app);
