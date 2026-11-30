@@ -26,3 +26,13 @@ jobs:
           for rule in $(seq -w 1 13); do
             grep -q "R$rule" docs/PRD.md
           done
+
+  product:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run Docker-backed product gates
+        run: npm run gates

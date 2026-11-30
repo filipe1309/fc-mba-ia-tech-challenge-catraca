@@ -1,19 +1,20 @@
 # Catraca — MVP de venda de ingressos
 
-> **Estado em 2026-11-29:** planejamento e baseline documental em andamento. O produto e o harness ainda não foram implementados. Não use comandos planejados como se estivessem disponíveis.
+> **Estado em 2026-11-29:** implementação F01 disponível para revisão; F02–F06 e a avaliação integrada ainda estão pendentes. Não trate F01 como aprovada até avaliação independente.
 
 ## Como rodar
 
-**Ainda não disponível.** O harness alvo requer apenas Docker, Git e Node.js LTS no host. Após implementação, o contrato é:
+O harness de F01 requer Docker, Git e Node.js LTS no host. Os comandos implementados são:
 
-- Subir tudo com `npm run up`.
-- Derrubar os serviços iniciados com `npm run down` (preservando dados).
-- Rodar lint, tipos e testes com `npm run gates`.
-- Executar o fluxo final com `npm run verify:acceptance`.
+- Subir banco, aplicação web e worker com `npm run up` (preserva os dados existentes).
+- Derrubar os serviços do projeto com `npm run down` (preserva volumes de dados).
+- Executar lint, verificação de tipos e testes com `npm run gates` em containers isolados.
+- Reexecutar a seed idempotente com `npm run seed`.
+- `npm run verify:acceptance` permanece indisponível até F02–F06 estarem integradas.
 
 ## Endereços
 
-Após implementação: produto e API em `http://localhost:3000`; API base em `http://localhost:3000/api/partner`. Atualmente não há servidor rodando.
+Quando iniciado via `npm run up`: aplicação em `http://localhost:3000`; API base em `http://localhost:3000/api/partner`. Não há servidor iniciado automaticamente.
 
 ## Credenciais demonstrativas planejadas
 
@@ -23,7 +24,7 @@ Após implementação: produto e API em `http://localhost:3000`; API base em `ht
 | Organizador B | `organizador-b@catraca.local` | `CatracaOrgB!2026` |
 | Participante | `participante@catraca.local` | `CatracaParticipante!2026` |
 
-Chave de parceiro planejada: `catraca-local-partner-key`. São valores locais demonstrativos, não credenciais reais. No modo padrão o gateway é simulado e não requer chave de pagamento.
+Chave de parceiro: `catraca-local-partner-key`. São valores locais demonstrativos, não credenciais reais. No modo padrão o gateway é simulado e não requer chave de pagamento.
 
 ## Mapa dos artefatos
 
