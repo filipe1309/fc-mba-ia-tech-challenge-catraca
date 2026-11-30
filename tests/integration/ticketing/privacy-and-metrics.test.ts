@@ -65,37 +65,90 @@ describe('F03 privacy and metrics', () => {
       metrics,
       schedulePayment: () => ({ outcome: 'approved', delayMs: 0 }),
     });
-    const cardNumber = '1111111111110001';
+    const cardNumber = '4761736382740001';
+    const sensitiveFragments = [cardNumber, cardNumber.slice(0, 6), cardNumber.slice(6, 12)];
     const buyerEmail = 'private-buyer@example.test';
-    const purchase = await service.purchaseTicket({
-      eventId,
-      channel: 'partner',
-      buyerEmail,
-      cardNumber,
-    });
+    const capturedLogs: unknown[][] = [];
+    const logSpies = [
+      vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { capturedLogs.push(args); }),
+      vi.spyOn(console, 'info').mockImplementation((...args: unknown[]) => { capturedLogs.push(args); }),
+      vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => { capturedLogs.push(args); }),
+      vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { capturedLogs.push(args); }),
+    ];
 
-    await vi.waitFor(() => {
+    try {
+      const purchase = await service.purchaseTicket({
+        eventId,
+        channel: 'partner',
+        buyerEmail,
+        cardNumber,
+      });
+
+      await vi.waitFor(() => {
+        expect(metrics.snapshot()).toEqual(expect.arrayContaining([
+          expect.objectContaining({ name: 'payment_job_pending', type: 'gauge', value: expect.any(Number) }),
+        ]));
+      }, { interval: 10, timeout: 1_000 });
+
+      const worker = new PaymentWorker(repository, { metrics, eventIdFilter: eventId });
+      expect(await worker.processDueJobs(eventId)).toBe(1);
+      const schemaColumns = await pool.query<{ table_name: string; column_name: string }>(
+        `SELECT table_name, column_name FROM information_schema.columns
+         WHERE table_schema = current_schema() AND table_name IN ('tickets', 'payment_jobs')`,
+      );
+      const invalidCardService = new TicketingService(new TicketingRepository(pool));
+      let validationError = '';
+      try {
+        await invalidCardService.purchaseTicket({
+          eventId,
+          channel: 'partner',
+          buyerEmail: 'invalid-card@example.test',
+          cardNumber: `${cardNumber}9`,
+        });
+      } catch (error) {
+        validationError = error instanceof Error ? error.message : String(error);
+      }
+      expect(validationError).toBe('invalid_purchase');
+      const persisted = await pool.query<{ ticket: object; job: object }>(
+        `SELECT to_jsonb(t) AS ticket, to_jsonb(j) AS job
+         FROM tickets t JOIN payment_jobs j ON j.ticket_id = t.id WHERE t.id = $1`,
+        [purchase.ticketId],
+      );
+      const eventCounts = await pool.query<{ tickets: number; jobs: number }>(
+        `SELECT (SELECT count(*)::int FROM tickets WHERE event_id = $1) AS tickets,
+                (SELECT count(*)::int FROM payment_jobs j JOIN tickets t ON t.id = j.ticket_id
+                 WHERE t.event_id = $1) AS jobs`,
+        [eventId],
+      );
+      expect(eventCounts.rows).toEqual([{ tickets: 1, jobs: 1 }]);
+
+      const metricsSnapshot = JSON.stringify(metrics.snapshot());
+      const persistedJson = JSON.stringify(persisted.rows);
+      const capturedOutput = JSON.stringify({ purchase, validationError, capturedLogs });
+      for (const fragment of sensitiveFragments) {
+        expect(metricsSnapshot).not.toContain(fragment);
+        expect(persistedJson).not.toContain(fragment);
+        expect(capturedOutput).not.toContain(fragment);
+      }
+      expect(schemaColumns.rows.some(({ column_name }) =>
+        /(^|_)(card_number|card_last_?4|pan|cvv|last_?4)($|_)/i.test(column_name))).toBe(false);
+      expect(metricsSnapshot).not.toContain(buyerEmail);
+      expect(capturedOutput).not.toContain(buyerEmail);
+      expect(metricsSnapshot).not.toContain(purchase.code);
+      expect(metricsSnapshot).not.toContain(purchase.ticketId);
+      expect(metricsSnapshot).not.toContain(eventId);
+      expect(persisted.rows).toHaveLength(1);
       expect(metrics.snapshot()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ name: 'ticket_purchase_total', type: 'counter', value: 1 }),
+        expect.objectContaining({ name: 'ticket_purchase_duration_seconds', type: 'histogram', count: 1 }),
+        expect.objectContaining({ name: 'event_lock_wait_seconds', type: 'histogram', count: 1 }),
+        expect.objectContaining({ name: 'ticket_state_transition_total', type: 'counter', value: 1 }),
+        expect.objectContaining({ name: 'payment_job_lateness_seconds', type: 'histogram', count: 1 }),
         expect.objectContaining({ name: 'payment_job_pending', type: 'gauge', value: expect.any(Number) }),
       ]));
-    }, { interval: 10, timeout: 1_000 });
-
-    const worker = new PaymentWorker(repository, { metrics, eventIdFilter: eventId });
-    expect(await worker.processDueJobs(eventId)).toBe(1);
-    const snapshot = JSON.stringify(metrics.snapshot());
-    expect(snapshot).not.toContain(cardNumber);
-    expect(snapshot).not.toContain(buyerEmail);
-    expect(snapshot).not.toContain(purchase.code);
-    expect(snapshot).not.toContain(purchase.ticketId);
-    expect(snapshot).not.toContain(eventId);
-    expect(metrics.snapshot()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ name: 'ticket_purchase_total', type: 'counter', value: 1 }),
-      expect.objectContaining({ name: 'ticket_purchase_duration_seconds', type: 'histogram', count: 1 }),
-      expect.objectContaining({ name: 'event_lock_wait_seconds', type: 'histogram', count: 1 }),
-      expect.objectContaining({ name: 'ticket_state_transition_total', type: 'counter', value: 1 }),
-      expect.objectContaining({ name: 'payment_job_lateness_seconds', type: 'histogram', count: 1 }),
-      expect.objectContaining({ name: 'payment_job_pending', type: 'gauge', value: expect.any(Number) }),
-    ]));
+    } finally {
+      for (const spy of logSpies) spy.mockRestore();
+    }
   });
 
   it('measures cancellation duration and zeroes the terminal dashboard', async () => {

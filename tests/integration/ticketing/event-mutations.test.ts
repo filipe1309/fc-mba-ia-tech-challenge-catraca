@@ -350,35 +350,73 @@ describe('F03 event mutations', () => {
     expect(metrics.snapshot().filter((metric) => metric.name === 'ticket_state_transition_total')).toEqual([]);
   });
 
-  it('checks in confirmed tickets once and applies the normative message precedence', async () => {
-    const eventId = await createPublishedEvent(3, 10_000);
+  it('covers every check-in state and preserves the normative message precedence', async () => {
+    const eventId = await createPublishedEvent(5, 10_000);
+    const otherEventId = await createPublishedEvent(1, 10_000);
     const repository = new TicketingRepository(pool);
-    const service = serviceWithOutcome(repository, 'approved');
     const pendingService = new TicketingService(repository);
     const pending = await pendingService.purchaseTicket({
       eventId,
       channel: 'storefront',
       participantUserId: participantId,
-      buyerEmail: 'participant@example.test',
+      buyerEmail: 'checkin-pending@example.test',
       cardNumber: '1111111111110004',
     });
-    expect(await service.checkInTicket({ eventId, code: pending.code })).toEqual({ result: 'Ingresso não confirmado' });
-
-    const confirmed = await service.purchaseTicket({
+    const declined = await serviceWithOutcome(repository, 'declined').purchaseTicket({
       eventId,
       channel: 'storefront',
       participantUserId: participantId,
-      buyerEmail: 'participant@example.test',
+      buyerEmail: 'checkin-declined@example.test',
       cardNumber: '1111111111110002',
     });
-    await new PaymentWorker(repository).processDueJobs(eventId);
+    const confirmed = await serviceWithOutcome(repository, 'approved').purchaseTicket({
+      eventId,
+      channel: 'storefront',
+      participantUserId: participantId,
+      buyerEmail: 'checkin-confirmed@example.test',
+      cardNumber: '1111111111110001',
+    });
+    const otherEventTicket = await pendingService.purchaseTicket({
+      eventId: otherEventId,
+      channel: 'storefront',
+      participantUserId: participantId,
+      buyerEmail: 'checkin-other-event@example.test',
+      cardNumber: '1111111111110004',
+    });
+
+    expect(await new PaymentWorker(repository).processDueJobs(eventId)).toBe(2);
+    const statuses = await pool.query<{ id: string; status: string }>(
+      'SELECT id, status FROM tickets WHERE id = ANY($1::uuid[]) ORDER BY id',
+      [[pending.ticketId, declined.ticketId, confirmed.ticketId]],
+    );
+    expect(new Map(statuses.rows.map(({ id, status }) => [id, status]))).toEqual(new Map([
+      [pending.ticketId, 'pending'],
+      [declined.ticketId, 'declined'],
+      [confirmed.ticketId, 'confirmed'],
+    ]));
+
+    const service = serviceWithOutcome(repository, 'approved');
+    expect(await service.checkInTicket({ eventId, code: pending.code })).toEqual({ result: 'Ingresso não confirmado' });
+    expect(await service.checkInTicket({ eventId, code: declined.code })).toEqual({ result: 'Ingresso não confirmado' });
+    expect(await service.checkInTicket({ eventId, code: otherEventTicket.code })).toEqual({
+      result: 'Ingresso inválido para este evento',
+    });
+    expect(await service.checkInTicket({ eventId, code: 'not-a-real-code' })).toEqual({
+      result: 'Ingresso inválido para este evento',
+    });
     expect((await service.checkInTicket({ eventId, code: confirmed.code })).result).toBe('Entrada liberada');
     expect(await service.checkInTicket({ eventId, code: confirmed.code })).toEqual({ result: 'Ingresso já utilizado' });
-    expect(await service.checkInTicket({ eventId, code: 'not-a-real-code' })).toEqual({ result: 'Ingresso inválido para este evento' });
 
     await service.cancelEvent({ eventId, organizerId });
-    expect(await service.checkInTicket({ eventId, code: 'not-a-real-code' })).toEqual({ result: 'Ingresso inválido para este evento' });
     expect(await service.checkInTicket({ eventId, code: confirmed.code })).toEqual({ result: 'Evento cancelado' });
-    expect(await service.getEventSalesSummary(eventId)).toMatchObject({ checkIns: 0, availableSeats: 0, refunded: 1 });
+    expect(await service.checkInTicket({ eventId, code: pending.code })).toEqual({ result: 'Evento cancelado' });
+    expect(await service.checkInTicket({ eventId, code: declined.code })).toEqual({ result: 'Evento cancelado' });
+    expect(await service.getEventSalesSummary(eventId)).toMatchObject({
+      checkIns: 0,
+      availableSeats: 0,
+      pending: 0,
+      confirmed: 0,
+      refunded: 1,
+    });
   });
 });
