@@ -140,13 +140,15 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
     const eventId = await createEvent(3);
     const buyer = await loginParticipant(app);
     const form = await buyer.get('/events/' + eventId + '/purchases/new').expect(200);
-    const invalid = await buyer
-      .post(`/events/${eventId}/purchases`)
-      .type('form')
-      .send({ _csrf: csrfFrom(form.text), cardNumber: '1234 5678 9012 3456' })
-      .expect(422);
-    expect(invalid.text).toContain('Enter a valid 16-digit card number.');
-    expect(invalid.text).not.toContain('1234 5678 9012 3456');
+    for (const cardNumber of ['123', '123456789012345', '12345678901234567', '123456789012345x', '1234 5678 9012 3456']) {
+      const invalid = await buyer
+        .post(`/events/${eventId}/purchases`)
+        .type('form')
+        .send({ _csrf: csrfFrom(form.text), cardNumber })
+        .expect(422);
+      expect(invalid.text).toContain('Enter a valid 16-digit card number.');
+      expect(invalid.text).not.toContain(cardNumber);
+    }
 
     const beforePurchase = await pool.query<{ tickets: number; jobs: number }>(
       `SELECT (SELECT count(*)::int FROM tickets WHERE event_id = $1) AS tickets,
@@ -210,35 +212,76 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
 
   it('creates only one ticket and job when two sessions compete for the last place', async () => {
     const app = createApp();
+    for (let round = 0; round < 2; round += 1) {
+      const eventId = await createEvent(1);
+      const [firstBuyer, secondBuyer] = await Promise.all([loginParticipant(app), loginParticipant(app)]);
+      const [firstForm, secondForm] = await Promise.all([
+        firstBuyer.get(`/events/${eventId}/purchases/new`),
+        secondBuyer.get(`/events/${eventId}/purchases/new`),
+      ]);
+      expect(firstForm.status).toBe(200);
+      expect(secondForm.status).toBe(200);
+
+      const results = await Promise.all([
+        firstBuyer.post(`/events/${eventId}/purchases`).type('form').send({
+          _csrf: csrfFrom(firstForm.text),
+          cardNumber: '1111111111110001',
+        }),
+        secondBuyer.post(`/events/${eventId}/purchases`).type('form').send({
+          _csrf: csrfFrom(secondForm.text),
+          cardNumber: '1111111111110001',
+        }),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([303, 409]);
+      expect(results.find((result) => result.status === 409)?.text).toContain('Ingressos esgotados');
+
+      const counts = await pool.query<{ tickets: number; jobs: number; occupied: number }>(
+        `SELECT (SELECT count(*)::int FROM tickets WHERE event_id = $1) AS tickets,
+                (SELECT count(*)::int FROM payment_jobs j JOIN tickets t ON t.id = j.ticket_id WHERE t.event_id = $1) AS jobs,
+                (SELECT count(*)::int FROM tickets WHERE event_id = $1 AND status IN ('pending', 'confirmed')) AS occupied`,
+        [eventId],
+      );
+      expect(counts.rows).toEqual([{ tickets: 1, jobs: 1, occupied: 1 }]);
+    }
+  });
+
+  it('releases the place after a real 0002 decline and accepts a subsequent 0001 purchase', async () => {
+    const app = createApp();
     const eventId = await createEvent(1);
-    const [firstBuyer, secondBuyer] = await Promise.all([loginParticipant(app), loginParticipant(app)]);
-    const [firstForm, secondForm] = await Promise.all([
-      firstBuyer.get(`/events/${eventId}/purchases/new`),
-      secondBuyer.get(`/events/${eventId}/purchases/new`),
-    ]);
-    expect(firstForm.status).toBe(200);
-    expect(secondForm.status).toBe(200);
+    const buyer = await loginParticipant(app);
+    const declineForm = await buyer.get(`/events/${eventId}/purchases/new`).expect(200);
+    const declinedPurchase = await buyer
+      .post(`/events/${eventId}/purchases`)
+      .type('form')
+      .send({ _csrf: csrfFrom(declineForm.text), cardNumber: '1111111111110002' })
+      .expect(303);
+    const declineUrl = declinedPurchase.headers.location;
+    const pending = await buyer.get(declineUrl).expect(200);
+    expect(pending.text).toContain('pendente');
+    expect((await buyer.get('/')).text).toContain('Ingressos esgotados');
 
-    const results = await Promise.all([
-      firstBuyer.post(`/events/${eventId}/purchases`).type('form').send({
-        _csrf: csrfFrom(firstForm.text),
-        cardNumber: '1111111111110001',
-      }),
-      secondBuyer.post(`/events/${eventId}/purchases`).type('form').send({
-        _csrf: csrfFrom(secondForm.text),
-        cardNumber: '1111111111110001',
-      }),
-    ]);
-    expect(results.map((result) => result.status).sort()).toEqual([303, 409]);
-    expect(results.find((result) => result.status === 409)?.text).toContain('Ingressos esgotados');
+    await new Promise((resolve) => setTimeout(resolve, 2_700));
+    await new PaymentWorker(new TicketingRepository(pool), { batchSize: 1_000 }).processDueJobs(eventId);
+    const declined = await buyer.get(declineUrl).expect(200);
+    expect(declined.text).toContain('recusado');
+    expect((await buyer.get('/')).text).toContain('Vagas disponíveis: 1');
 
-    const counts = await pool.query<{ tickets: number; jobs: number; occupied: number }>(
-      `SELECT (SELECT count(*)::int FROM tickets WHERE event_id = $1) AS tickets,
-              (SELECT count(*)::int FROM payment_jobs j JOIN tickets t ON t.id = j.ticket_id WHERE t.event_id = $1) AS jobs,
-              (SELECT count(*)::int FROM tickets WHERE event_id = $1 AND status IN ('pending', 'confirmed')) AS occupied`,
+    const approvedForm = await buyer.get(`/events/${eventId}/purchases/new`).expect(200);
+    const approvedPurchase = await buyer
+      .post(`/events/${eventId}/purchases`)
+      .type('form')
+      .send({ _csrf: csrfFrom(approvedForm.text), cardNumber: '1111111111110001' })
+      .expect(303);
+    const persisted = await pool.query<{ statuses: string[]; tickets: number; jobs: number; occupied: number }>(
+      `SELECT array_agg(t.status ORDER BY t.created_at ASC) AS statuses,
+              count(t.id)::int AS tickets,
+              count(j.id)::int AS jobs,
+              count(t.id) FILTER (WHERE t.status IN ('pending', 'confirmed'))::int AS occupied
+       FROM tickets t JOIN payment_jobs j ON j.ticket_id = t.id WHERE t.event_id = $1`,
       [eventId],
     );
-    expect(counts.rows).toEqual([{ tickets: 1, jobs: 1, occupied: 1 }]);
+    expect(persisted.rows).toEqual([{ statuses: ['declined', 'pending'], tickets: 2, jobs: 2, occupied: 1 }]);
+    expect(approvedPurchase.headers.location).toMatch(/^\/purchases\/[0-9a-f-]+$/);
   });
 
   it('renders the current persisted status after F03 settles the payment job', async () => {
