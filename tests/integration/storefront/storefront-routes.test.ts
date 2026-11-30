@@ -1,0 +1,265 @@
+import { randomUUID } from 'node:crypto';
+import express from 'express';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { closePool, pool } from '../../../src/db/pool.js';
+import { runMigrations } from '../../../src/db/migrate.js';
+import { seedDemoUsers } from '../../../src/db/seed.js';
+import { createSessionMiddleware } from '../../../src/modules/identity/session-store.js';
+import { csrfProtection } from '../../../src/modules/identity/csrf.js';
+import { createIdentityRouter } from '../../../src/modules/identity/routes.js';
+import { EventsRepository } from '../../../src/modules/events/events.repository.js';
+import { EventsService } from '../../../src/modules/events/events.service.js';
+import { TicketingService } from '../../../src/modules/ticketing/application/ticketing-service.js';
+import { PaymentWorker } from '../../../src/modules/ticketing/application/payment-worker.js';
+import { TicketingRepository } from '../../../src/modules/ticketing/infrastructure/ticketing-repository.js';
+import { createStorefrontRouter } from '../../../src/modules/storefront/routes.js';
+
+const csrfFrom = (html: string): string => {
+  const token = /name="_csrf" value="([^"]+)"/.exec(html)?.[1];
+  if (!token) throw new Error('Expected a CSRF token in the form');
+  return token;
+};
+
+let organizerId: string;
+let participantId: string;
+const eventIds: string[] = [];
+
+beforeAll(async () => {
+  await runMigrations(pool);
+  await seedDemoUsers(pool);
+  const result = await pool.query<{ id: string }>(
+    'SELECT id FROM users WHERE email = $1 AND role = \'organizer\'',
+    ['organizador-a@catraca.local'],
+  );
+  organizerId = result.rows[0]!.id;
+  const participant = await pool.query<{ id: string }>(
+    'SELECT id FROM users WHERE email = $1 AND role = \'participant\'',
+    ['participante@catraca.local'],
+  );
+  participantId = participant.rows[0]!.id;
+});
+
+afterAll(async () => {
+  if (eventIds.length > 0) {
+    await pool.query(
+      'DELETE FROM payment_jobs WHERE ticket_id IN (SELECT id FROM tickets WHERE event_id = ANY($1::uuid[]))',
+      [eventIds],
+    );
+    await pool.query('DELETE FROM tickets WHERE event_id = ANY($1::uuid[])', [eventIds]);
+    await pool.query('DELETE FROM events WHERE id = ANY($1::uuid[])', [eventIds]);
+  }
+  await closePool();
+});
+
+function createApp(): express.Express {
+  const app = express();
+  app.use(createSessionMiddleware(pool, 'f04-integration-test-session-secret-32-chars', false));
+  app.use(express.urlencoded({ extended: false }));
+  app.use(csrfProtection);
+  app.use(createStorefrontRouter({ database: pool, ticketingService: new TicketingService(new TicketingRepository(pool)) }));
+  app.use(createIdentityRouter(pool, false));
+  return app;
+}
+
+async function createEvent(capacity: number, publish = true): Promise<string> {
+  const events = new EventsService(new EventsRepository(pool));
+  const actor = { id: organizerId, role: 'organizer' as const };
+  const event = await events.createDraft(actor, {
+    name: `F04-storefront-${randomUUID()}`,
+    startsAt: new Date(Date.now() + 86_400_000).toISOString(),
+    venue: 'Storefront Hall',
+    capacity,
+    priceCents: 2_599,
+  });
+  eventIds.push(event.id);
+  if (publish) await events.publish(actor, event.id);
+  return event.id;
+}
+
+async function loginParticipant(app: express.Express) {
+  const client = request.agent(app);
+  const page = await client.get('/login').expect(200);
+  await client
+    .post('/login')
+    .type('form')
+    .send({
+      _csrf: csrfFrom(page.text),
+      email: 'participante@catraca.local',
+      password: 'CatracaParticipante!2026',
+    })
+    .expect(303);
+  return client;
+}
+
+describe('F04 storefront routes with F01, F02, and F03 providers', () => {
+  it('delegates public participant registration through F01 without allowing role elevation', async () => {
+    const app = createApp();
+    const client = request.agent(app);
+    const form = await client.get('/participants/new').expect(200);
+    expect(form.text).toContain('action="/participants"');
+    const csrfToken = csrfFrom(form.text);
+    const email = `f04-${randomUUID()}@example.test`;
+
+    await client
+      .post('/participants')
+      .type('form')
+      .send({ name: 'F04 New Participant', email, password: 'CatracaNewUser!2026', role: 'organizer' })
+      .expect(403);
+    await client
+      .post('/participants')
+      .type('form')
+      .send({ _csrf: csrfToken, name: 'F04 New Participant', email, password: 'CatracaNewUser!2026', role: 'organizer' })
+      .expect(303);
+
+    const created = await pool.query<{ role: string }>(
+      'SELECT role FROM users WHERE email = $1',
+      [email],
+    );
+    expect(created.rows).toEqual([{ role: 'participant' }]);
+  });
+
+  it('shows only published events and reflects a real F02 publication on the next request', async () => {
+    const app = createApp();
+    const draftId = await createEvent(2, false);
+    const draft = await pool.query<{ name: string }>('SELECT name FROM events WHERE id = $1', [draftId]);
+
+    const before = await request(app).get('/').set('Accept', 'text/html').expect(200);
+    expect(before.text).not.toContain(draft.rows[0]!.name);
+
+    const events = new EventsService(new EventsRepository(pool));
+    await events.publish({ id: organizerId, role: 'organizer' }, draftId);
+    const after = await request(app).get('/').set('Accept', 'text/html').expect(200);
+    expect(after.text).toContain(draft.rows[0]!.name);
+    expect(after.text).toContain('Storefront Hall');
+    expect(after.text).toContain('25.99');
+  });
+
+  it('rejects malformed cards before F03 and lists only the signed-in participant storefront tickets', async () => {
+    const app = createApp();
+    const eventId = await createEvent(3);
+    const buyer = await loginParticipant(app);
+    const form = await buyer.get('/events/' + eventId + '/purchases/new').expect(200);
+    const invalid = await buyer
+      .post(`/events/${eventId}/purchases`)
+      .type('form')
+      .send({ _csrf: csrfFrom(form.text), cardNumber: '1234 5678 9012 3456' })
+      .expect(422);
+    expect(invalid.text).toContain('Enter a valid 16-digit card number.');
+    expect(invalid.text).not.toContain('1234 5678 9012 3456');
+
+    const beforePurchase = await pool.query<{ tickets: number; jobs: number }>(
+      `SELECT (SELECT count(*)::int FROM tickets WHERE event_id = $1) AS tickets,
+              (SELECT count(*)::int FROM payment_jobs j JOIN tickets t ON t.id = j.ticket_id WHERE t.event_id = $1) AS jobs`,
+      [eventId],
+    );
+    expect(beforePurchase.rows).toEqual([{ tickets: 0, jobs: 0 }]);
+
+    const purchase = await buyer
+      .post(`/events/${eventId}/purchases`)
+      .type('form')
+      .send({ _csrf: csrfFrom(form.text), cardNumber: '1111111111110001' })
+      .expect(303);
+    expect(purchase.headers.location).toMatch(/^\/purchases\/[0-9a-f-]+$/);
+
+    const ticketId = purchase.headers.location.split('/').at(-1);
+    const stored = await pool.query<{ participant_user_id: string; status: string; code: string }>(
+      'SELECT participant_user_id, status, code FROM tickets WHERE id = $1',
+      [ticketId],
+    );
+    expect(stored.rows[0]).toMatchObject({ participant_user_id: participantId, status: 'pending' });
+
+    const participantEmail = 'participante@catraca.local';
+    const partnerPurchase = await new TicketingService(new TicketingRepository(pool)).purchaseTicket({
+      eventId,
+      channel: 'partner',
+      buyerEmail: participantEmail,
+      cardNumber: '1111111111110001',
+    });
+    expect(partnerPurchase.ticketId).not.toBe(ticketId);
+    const partnerTicket = await pool.query<{ code: string }>('SELECT code FROM tickets WHERE id = $1', [partnerPurchase.ticketId]);
+
+    const tickets = await buyer.get('/my/tickets').expect(200);
+    expect(tickets.text).toContain(stored.rows[0]!.code);
+    expect(tickets.text).not.toContain(partnerTicket.rows[0]!.code);
+    expect(tickets.text).toContain('pendente');
+  });
+
+  it('requires participant authentication and reports the exact sold-out message', async () => {
+    const app = createApp();
+    const eventId = await createEvent(1);
+    await request(app).get('/my/tickets').set('Accept', 'text/html').expect(303).expect('Location', '/login');
+
+    const buyer = await loginParticipant(app);
+    const form = await buyer.get(`/events/${eventId}/purchases/new`).expect(200);
+    await buyer
+      .post(`/events/${eventId}/purchases`)
+      .type('form')
+      .send({ _csrf: csrfFrom(form.text), cardNumber: '1111111111110001' })
+      .expect(303);
+
+    const storefront = await buyer.get('/').expect(200);
+    expect(storefront.text).toContain('Ingressos esgotados');
+    const soldOut = await buyer
+      .post(`/events/${eventId}/purchases`)
+      .type('form')
+      .send({ _csrf: csrfFrom(form.text), cardNumber: '1111111111110001' })
+      .expect(409);
+    expect(soldOut.text).toContain('Ingressos esgotados');
+  });
+
+  it('creates only one ticket and job when two sessions compete for the last place', async () => {
+    const app = createApp();
+    const eventId = await createEvent(1);
+    const [firstBuyer, secondBuyer] = await Promise.all([loginParticipant(app), loginParticipant(app)]);
+    const [firstForm, secondForm] = await Promise.all([
+      firstBuyer.get(`/events/${eventId}/purchases/new`),
+      secondBuyer.get(`/events/${eventId}/purchases/new`),
+    ]);
+    expect(firstForm.status).toBe(200);
+    expect(secondForm.status).toBe(200);
+
+    const results = await Promise.all([
+      firstBuyer.post(`/events/${eventId}/purchases`).type('form').send({
+        _csrf: csrfFrom(firstForm.text),
+        cardNumber: '1111111111110001',
+      }),
+      secondBuyer.post(`/events/${eventId}/purchases`).type('form').send({
+        _csrf: csrfFrom(secondForm.text),
+        cardNumber: '1111111111110001',
+      }),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual([303, 409]);
+    expect(results.find((result) => result.status === 409)?.text).toContain('Ingressos esgotados');
+
+    const counts = await pool.query<{ tickets: number; jobs: number; occupied: number }>(
+      `SELECT (SELECT count(*)::int FROM tickets WHERE event_id = $1) AS tickets,
+              (SELECT count(*)::int FROM payment_jobs j JOIN tickets t ON t.id = j.ticket_id WHERE t.event_id = $1) AS jobs,
+              (SELECT count(*)::int FROM tickets WHERE event_id = $1 AND status IN ('pending', 'confirmed')) AS occupied`,
+      [eventId],
+    );
+    expect(counts.rows).toEqual([{ tickets: 1, jobs: 1, occupied: 1 }]);
+  });
+
+  it('renders the current persisted status after F03 settles the payment job', async () => {
+    const app = createApp();
+    const eventId = await createEvent(2);
+    const buyer = await loginParticipant(app);
+    const form = await buyer.get(`/events/${eventId}/purchases/new`).expect(200);
+    const purchase = await buyer
+      .post(`/events/${eventId}/purchases`)
+      .type('form')
+      .send({ _csrf: csrfFrom(form.text), cardNumber: '1111111111110001' })
+      .expect(303);
+    const ticketId = purchase.headers.location.split('/').at(-1)!;
+    const initial = await buyer.get(purchase.headers.location).expect(200);
+    expect(initial.text).toContain('pendente');
+
+    await new Promise((resolve) => setTimeout(resolve, 2_700));
+    await new PaymentWorker(new TicketingRepository(pool)).processDueJobs(eventId);
+    const reloaded = await buyer.get(purchase.headers.location).expect(200);
+    expect(reloaded.text).toContain('confirmado');
+    const stored = await pool.query<{ status: string }>('SELECT status FROM tickets WHERE id = $1', [ticketId]);
+    expect(stored.rows).toEqual([{ status: 'confirmed' }]);
+  });
+});
