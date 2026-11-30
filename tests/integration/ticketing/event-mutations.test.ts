@@ -408,9 +408,17 @@ describe('F03 event mutations', () => {
     expect(await service.checkInTicket({ eventId, code: confirmed.code })).toEqual({ result: 'Ingresso já utilizado' });
 
     await service.cancelEvent({ eventId, organizerId });
+    const refunded = await pool.query<{ status: string }>(
+      'SELECT status FROM tickets WHERE id = $1',
+      [confirmed.ticketId],
+    );
+    expect(refunded.rows).toEqual([{ status: 'refunded' }]);
     expect(await service.checkInTicket({ eventId, code: confirmed.code })).toEqual({ result: 'Evento cancelado' });
     expect(await service.checkInTicket({ eventId, code: pending.code })).toEqual({ result: 'Evento cancelado' });
     expect(await service.checkInTicket({ eventId, code: declined.code })).toEqual({ result: 'Evento cancelado' });
+    expect(await service.checkInTicket({ eventId, code: 'not-a-real-code' })).toEqual({
+      result: 'Ingresso inválido para este evento',
+    });
     expect(await service.getEventSalesSummary(eventId)).toMatchObject({
       checkIns: 0,
       availableSeats: 0,

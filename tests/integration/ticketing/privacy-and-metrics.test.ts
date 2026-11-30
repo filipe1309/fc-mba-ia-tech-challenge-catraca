@@ -56,6 +56,20 @@ async function createPublishedEvent(): Promise<string> {
   return event.id;
 }
 
+function containsPanFragment(serialized: string, pan: string, minimumFragmentLength: number): boolean {
+  for (let start = 0; start < pan.length; start += 1) {
+    for (let end = start + minimumFragmentLength; end <= pan.length; end += 1) {
+      const fragment = pan.slice(start, end);
+      if (new RegExp(`(^|\\D)${fragment}(?=\\D|$)`).test(serialized)) return true;
+    }
+  }
+  return false;
+}
+
+function containsText(serialized: string, value: string): boolean {
+  return serialized.includes(value);
+}
+
 describe('F03 privacy and metrics', () => {
   it('records bounded operational metrics without exposing card, identity, code, or event identifiers', async () => {
     const eventId = await createPublishedEvent();
@@ -66,7 +80,6 @@ describe('F03 privacy and metrics', () => {
       schedulePayment: () => ({ outcome: 'approved', delayMs: 0 }),
     });
     const cardNumber = '4761736382740001';
-    const sensitiveFragments = [cardNumber, cardNumber.slice(0, 6), cardNumber.slice(6, 12)];
     const buyerEmail = 'private-buyer@example.test';
     const capturedLogs: unknown[][] = [];
     const logSpies = [
@@ -90,8 +103,13 @@ describe('F03 privacy and metrics', () => {
         ]));
       }, { interval: 10, timeout: 1_000 });
 
+      const readTicket = await service.getTicket(purchase.ticketId);
       const worker = new PaymentWorker(repository, { metrics, eventIdFilter: eventId });
       expect(await worker.processDueJobs(eventId)).toBe(1);
+      const confirmedCheckIn = await service.checkInTicket({ eventId, code: purchase.code });
+      expect(confirmedCheckIn.result).toBe('Entrada liberada');
+      const confirmedDto = confirmedCheckIn.result === 'Entrada liberada' ? confirmedCheckIn.ticket : null;
+      expect(confirmedDto).not.toBeNull();
       const schemaColumns = await pool.query<{ table_name: string; column_name: string }>(
         `SELECT table_name, column_name FROM information_schema.columns
          WHERE table_schema = current_schema() AND table_name IN ('tickets', 'payment_jobs')`,
@@ -108,7 +126,7 @@ describe('F03 privacy and metrics', () => {
       } catch (error) {
         validationError = error instanceof Error ? error.message : String(error);
       }
-      expect(validationError).toBe('invalid_purchase');
+      expect(validationError === 'invalid_purchase').toBe(true);
       const persisted = await pool.query<{ ticket: object; job: object }>(
         `SELECT to_jsonb(t) AS ticket, to_jsonb(j) AS job
          FROM tickets t JOIN payment_jobs j ON j.ticket_id = t.id WHERE t.id = $1`,
@@ -124,19 +142,19 @@ describe('F03 privacy and metrics', () => {
 
       const metricsSnapshot = JSON.stringify(metrics.snapshot());
       const persistedJson = JSON.stringify(persisted.rows);
-      const capturedOutput = JSON.stringify({ purchase, validationError, capturedLogs });
-      for (const fragment of sensitiveFragments) {
-        expect(metricsSnapshot).not.toContain(fragment);
-        expect(persistedJson).not.toContain(fragment);
-        expect(capturedOutput).not.toContain(fragment);
-      }
+      const dtoAndErrorOutput = JSON.stringify({ purchase, readTicket, confirmedCheckIn, confirmedDto, validationError });
+      const logOutput = JSON.stringify(capturedLogs);
+      expect(containsPanFragment(metricsSnapshot, cardNumber, 4)).toBe(false);
+      expect(containsPanFragment(persistedJson, cardNumber, 4)).toBe(false);
+      expect(containsPanFragment(dtoAndErrorOutput, cardNumber, 4)).toBe(false);
+      expect(containsPanFragment(logOutput, cardNumber, 4)).toBe(false);
       expect(schemaColumns.rows.some(({ column_name }) =>
         /(^|_)(card_number|card_last_?4|pan|cvv|last_?4)($|_)/i.test(column_name))).toBe(false);
-      expect(metricsSnapshot).not.toContain(buyerEmail);
-      expect(capturedOutput).not.toContain(buyerEmail);
-      expect(metricsSnapshot).not.toContain(purchase.code);
-      expect(metricsSnapshot).not.toContain(purchase.ticketId);
-      expect(metricsSnapshot).not.toContain(eventId);
+      expect(containsText(metricsSnapshot, buyerEmail)).toBe(false);
+      expect(containsText(logOutput, buyerEmail)).toBe(false);
+      expect(containsText(metricsSnapshot, purchase.code)).toBe(false);
+      expect(containsText(metricsSnapshot, purchase.ticketId)).toBe(false);
+      expect(containsText(metricsSnapshot, eventId)).toBe(false);
       expect(persisted.rows).toHaveLength(1);
       expect(metrics.snapshot()).toEqual(expect.arrayContaining([
         expect.objectContaining({ name: 'ticket_purchase_total', type: 'counter', value: 1 }),
