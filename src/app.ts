@@ -7,6 +7,7 @@ import { createAuthMiddleware, createPartnerApiKeyAuth } from './modules/identit
 import { csrfProtection } from './modules/identity/csrf.js';
 import { createIdentityRouter } from './modules/identity/routes.js';
 import { createSessionMiddleware } from './modules/identity/session-store.js';
+import { createEventsRouter } from './modules/events/events.routes.js';
 
 export interface AppOptions {
   config?: AppConfig;
@@ -57,7 +58,7 @@ export function createApp(options: AppOptions = {}): express.Express {
   app.get('/', (_req, res) => {
     res.type('html').send(
       ejs.render(
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Catraca</title></head><body><main><h1>Catraca</h1><a href="/login">Log in</a> <a href="/signup">Create participant account</a></main></body></html>',
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Catraca</title></head><body><main><h1>Catraca</h1><a href="/events">Browse events</a> <a href="/login">Log in</a> <a href="/signup">Create participant account</a></main></body></html>',
       ),
     );
   });
@@ -68,6 +69,7 @@ export function createApp(options: AppOptions = {}): express.Express {
   const { requireAuthenticated, requireOrganizer } = createAuthMiddleware(database);
   app.locals.auth = Object.freeze({ requireAuthenticated, requireOrganizer });
   app.locals.partnerApiKeyAuth = createPartnerApiKeyAuth(config.partnerApiKey);
+  app.use(createEventsRouter(database));
 
   const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
     if (res.headersSent) return;

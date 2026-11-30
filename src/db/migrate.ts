@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import type { Pool as PgPool } from 'pg';
 import { pool } from './pool.js';
 
-const migrationName = '001_identity';
+const migrationFiles = ['001_identity.sql', '002_events.sql'] as const;
 
 export async function runMigrations(database: PgPool = pool): Promise<void> {
   const client = await database.connect();
@@ -14,9 +14,11 @@ export async function runMigrations(database: PgPool = pool): Promise<void> {
     await client.query(
       'CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())',
     );
-    const applied = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [migrationName]);
-    if (applied.rowCount === 0) {
-      const migration = await readFile(resolve(process.cwd(), 'src/db/migrations/001_identity.sql'), 'utf8');
+    for (const file of migrationFiles) {
+      const migrationName = file.replace('.sql', '');
+      const applied = await client.query('SELECT 1 FROM schema_migrations WHERE name = $1', [migrationName]);
+      if (applied.rowCount !== 0) continue;
+      const migration = await readFile(resolve(process.cwd(), `src/db/migrations/${file}`), 'utf8');
       await client.query(migration);
       await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [migrationName]);
     }
