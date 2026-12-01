@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { schedulePayment } from '../domain/payment-schedule.js';
 import { validateCreateEventInput } from '../../events/events.schema.js';
+import type { EventRecord } from '../../events/events.types.js';
 import {
   TicketingDomainError,
   type EventSalesSummary,
@@ -9,7 +10,7 @@ import {
   type PurchaseTicketInput,
   type TicketRecord,
 } from '../domain/ticket.js';
-import type { EventTerms, TicketingRepositoryPort } from '../infrastructure/ticketing-repository.js';
+import type { EventTerms, OwnedEventSalesSnapshot, TicketingRepositoryPort } from '../infrastructure/ticketing-repository.js';
 import type { TicketingMetrics } from '../infrastructure/ticketing-metrics.js';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -310,6 +311,15 @@ export class TicketingService {
       revenueCents: aggregate.revenueCents,
       refunded: aggregate.refunded,
     });
+  }
+
+  async getOwnedEventSalesSnapshot(
+    organizerId: string,
+    eventId: string,
+  ): Promise<{ readonly event: EventRecord; readonly summary: EventSalesSummary } | null> {
+    if (!UUID_PATTERN.test(organizerId) || !UUID_PATTERN.test(eventId)) return null;
+    const snapshot: OwnedEventSalesSnapshot | null = await this.repository.getOwnedEventSalesSnapshot(organizerId, eventId);
+    return snapshot;
   }
 
   private async refreshPendingJobGauge(): Promise<void> {

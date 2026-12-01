@@ -294,6 +294,46 @@ describe('F03 event mutations', () => {
     });
   });
 
+  it('returns an owner-filtered event and its metrics as one dashboard snapshot', async () => {
+    const eventId = await createPublishedEvent(4, 12_500);
+    const repository = new TicketingRepository(pool);
+    const service = new TicketingService(repository, {
+      schedulePayment: () => ({ outcome: 'approved', delayMs: 35_000 }),
+    });
+    const eventBeforePurchase = await new EventsRepository(pool).findOwnedBy(organizerId, eventId);
+    expect(eventBeforePurchase).not.toBeNull();
+
+    await service.purchaseTicket({
+      eventId,
+      channel: 'partner',
+      buyerEmail: 'dashboard-snapshot@example.test',
+      cardNumber: '1111111111110001',
+    });
+
+    const snapshot = await service.getOwnedEventSalesSnapshot(organizerId, eventId);
+    expect(snapshot).toMatchObject({
+      event: {
+        id: eventId,
+        organizerId,
+        name: eventBeforePurchase!.name,
+        startsAt: eventBeforePurchase!.startsAt,
+        venue: eventBeforePurchase!.venue,
+        capacity: 4,
+        priceCents: 12_500,
+        status: 'published',
+      },
+      summary: {
+        confirmed: 0,
+        pending: 1,
+        checkIns: 0,
+        availableSeats: 3,
+        revenueCents: 0,
+        refunded: 0,
+      },
+    });
+    await expect(service.getOwnedEventSalesSnapshot(randomUUID(), eventId)).resolves.toBeNull();
+  });
+
   it('rolls back all cancellation writes and emits no transition metrics when job terminalization fails', async () => {
     const eventId = await createPublishedEvent(5, 10_000);
     const repository = new TicketingRepository(pool);

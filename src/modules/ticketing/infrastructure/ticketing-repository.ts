@@ -1,5 +1,6 @@
 import type { Pool as PgPool, PoolClient } from 'pg';
 import { performance } from 'node:perf_hooks';
+import type { EventRecord } from '../../events/events.types.js';
 import type { PaymentOutcome } from '../domain/payment-schedule.js';
 import type { EventSalesSummary, TicketChannel, TicketRecord, TicketStatus } from '../domain/ticket.js';
 import { TicketingMetrics, type TicketingMetricOperation } from './ticketing-metrics.js';
@@ -42,6 +43,11 @@ export interface EventSalesAggregate extends EventSalesSummary {
   readonly eventStatus: LockedEvent['status'];
 }
 
+export interface OwnedEventSalesSnapshot {
+  readonly event: EventRecord;
+  readonly summary: EventSalesSummary;
+}
+
 export interface NewTicket {
   readonly id: string;
   readonly eventId: string;
@@ -74,6 +80,7 @@ export interface TicketingRepositoryPort {
   checkInTicket(client: PoolClient, ticketId: string): Promise<boolean>;
   findTicket(ticketId: string): Promise<TicketRecord | null>;
   getEventSalesAggregate(eventId: string): Promise<EventSalesAggregate | null>;
+  getOwnedEventSalesSnapshot(organizerId: string, eventId: string): Promise<OwnedEventSalesSnapshot | null>;
   getPendingPaymentJobCount(): Promise<number>;
   getPaymentJobLatenessSeconds(client: PoolClient, jobId: string): Promise<number>;
 }
@@ -417,6 +424,67 @@ export class TicketingRepository implements TicketingRepositoryPort {
       revenueCents,
       refunded: row.refunded,
     });
+  }
+
+  async getOwnedEventSalesSnapshot(organizerId: string, eventId: string): Promise<OwnedEventSalesSnapshot | null> {
+    const result = await this.database.query<{
+      id: string;
+      organizer_id: string;
+      name: string;
+      starts_at: Date;
+      venue: string;
+      capacity: number;
+      price_cents: number;
+      event_status: LockedEvent['status'];
+      created_at: Date;
+      updated_at: Date;
+      confirmed: number;
+      pending: number;
+      check_ins: number;
+      revenue_cents: string;
+      refunded: number;
+    }>(
+      `SELECT e.id, e.organizer_id, e.name, e.starts_at, e.venue, e.capacity,
+              e.price_cents, e.status AS event_status, e.created_at, e.updated_at,
+              count(t.id) FILTER (WHERE t.status = 'confirmed')::int AS confirmed,
+              count(t.id) FILTER (WHERE t.status = 'pending')::int AS pending,
+              count(t.id) FILTER (WHERE t.status = 'confirmed' AND t.checked_in)::int AS check_ins,
+              coalesce(sum(t.price_paid_cents) FILTER (WHERE t.status = 'confirmed'), 0)::text AS revenue_cents,
+              count(t.id) FILTER (WHERE t.status = 'refunded')::int AS refunded
+       FROM events e LEFT JOIN tickets t ON t.event_id = e.id
+       WHERE e.organizer_id = $1 AND e.id = $2
+       GROUP BY e.id`,
+      [organizerId, eventId],
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+
+    const revenueCents = Number(row.revenue_cents);
+    if (!Number.isSafeInteger(revenueCents) || revenueCents < 0) {
+      throw new Error('event_revenue_out_of_range');
+    }
+    const event: EventRecord = Object.freeze({
+      id: row.id,
+      organizerId: row.organizer_id,
+      name: row.name,
+      startsAt: row.starts_at.toISOString(),
+      venue: row.venue,
+      capacity: row.capacity,
+      priceCents: row.price_cents,
+      status: row.event_status,
+      createdAt: row.created_at.toISOString(),
+      updatedAt: row.updated_at.toISOString(),
+    });
+    const occupied = row.pending + row.confirmed;
+    const summary: EventSalesSummary = Object.freeze({
+      confirmed: row.confirmed,
+      pending: row.pending,
+      checkIns: row.event_status === 'cancelled' ? 0 : row.check_ins,
+      availableSeats: row.event_status === 'cancelled' ? 0 : Math.max(row.capacity - occupied, 0),
+      revenueCents,
+      refunded: row.refunded,
+    });
+    return Object.freeze({ event, summary });
   }
 
   async getPendingPaymentJobCount(): Promise<number> {
