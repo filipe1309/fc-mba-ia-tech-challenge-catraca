@@ -79,6 +79,10 @@ async function createEvent(capacity: number, publish = true): Promise<string> {
 }
 
 async function loginParticipant(app: express.Express) {
+  return loginParticipantAs(app, 'participante@catraca.local', 'CatracaParticipante!2026');
+}
+
+async function loginParticipantAs(app: express.Express, email: string, password: string) {
   const client = request.agent(app);
   const page = await client.get('/login').expect(200);
   await client
@@ -86,8 +90,8 @@ async function loginParticipant(app: express.Express) {
     .type('form')
     .send({
       _csrf: csrfFrom(page.text),
-      email: 'participante@catraca.local',
-      password: 'CatracaParticipante!2026',
+      email,
+      password,
     })
     .expect(303);
   return client;
@@ -193,9 +197,27 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
     expect(partnerPurchase.ticketId).not.toBe(ticketId);
     const partnerTicket = await pool.query<{ code: string }>('SELECT code FROM tickets WHERE id = $1', [partnerPurchase.ticketId]);
 
+    const secondParticipantEmail = `f04-second-${randomUUID()}@example.test`;
+    const secondParticipant = request.agent(app);
+    const signup = await secondParticipant.get('/signup').expect(200);
+    await secondParticipant.post('/signup').type('form').send({
+      _csrf: csrfFrom(signup.text),
+      name: 'F04 Second Participant',
+      email: secondParticipantEmail,
+      password: 'F04SecondParticipant!2026',
+    }).expect(303);
+    const secondForm = await secondParticipant.get(`/events/${eventId}/purchases/new`).expect(200);
+    const secondPurchase = await secondParticipant.post(`/events/${eventId}/purchases`).type('form').send({
+      _csrf: csrfFrom(secondForm.text),
+      cardNumber: '1111111111110001',
+    }).expect(303);
+    const secondTicketId = secondPurchase.headers.location.split('/').at(-1);
+    const secondTicket = await pool.query<{ code: string }>('SELECT code FROM tickets WHERE id = $1', [secondTicketId]);
+
     const tickets = await buyer.get('/my/tickets').expect(200);
     expect(tickets.text).toContain(stored.rows[0]!.code);
     expect(tickets.text).not.toContain(partnerTicket.rows[0]!.code);
+    expect(tickets.text).not.toContain(secondTicket.rows[0]!.code);
     expect(tickets.text).toContain('pendente');
   });
 
