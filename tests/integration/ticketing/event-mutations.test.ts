@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
 import { seedDemoUsers } from '../../../src/db/seed.js';
@@ -310,7 +310,12 @@ describe('F03 event mutations', () => {
       cardNumber: '1111111111110001',
     });
 
+    const snapshotQuery = vi.spyOn(pool, 'query');
     const snapshot = await service.getOwnedEventSalesSnapshot(organizerId, eventId);
+    const aggregateSql = snapshotQuery.mock.calls.find(([query]) =>
+      typeof query === 'string' && query.includes('WHERE e.organizer_id = $1 AND e.id = $2'))?.[0];
+    snapshotQuery.mockRestore();
+    expect(aggregateSql).toContain('AS available_seats');
     expect(snapshot).toMatchObject({
       event: {
         id: eventId,
@@ -321,6 +326,8 @@ describe('F03 event mutations', () => {
         capacity: 4,
         priceCents: 12_500,
         status: 'published',
+        createdAt: eventBeforePurchase!.createdAt,
+        updatedAt: eventBeforePurchase!.updatedAt,
       },
       summary: {
         confirmed: 0,
@@ -332,6 +339,7 @@ describe('F03 event mutations', () => {
       },
     });
     await expect(service.getOwnedEventSalesSnapshot(randomUUID(), eventId)).resolves.toBeNull();
+    await expect(service.getOwnedEventSalesSnapshot(organizerId, randomUUID())).resolves.toBeNull();
   });
 
   it('rolls back all cancellation writes and emits no transition metrics when job terminalization fails', async () => {
