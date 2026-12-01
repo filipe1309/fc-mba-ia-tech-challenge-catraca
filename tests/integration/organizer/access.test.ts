@@ -154,6 +154,10 @@ describe('F06 organizer event access', () => {
     const otherPage = await organizerA.get(`/organizer/events/${eventBId}`).set('Accept', 'text/html').expect(404);
     expect(otherPage.text).not.toContain(eventBName);
     expect(otherPage.text).not.toContain('2500');
+
+    const missingPage = await organizerA.get('/organizer/events/ffffffff-ffff-4fff-8fff-ffffffffffff')
+      .set('Accept', 'text/html').expect(404);
+    expect(missingPage.body).toEqual(otherPage.body);
   });
 
   it('requires an organizer role for the list and direct management URL', async () => {
