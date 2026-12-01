@@ -1,6 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../../../src/app.js';
 import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
 import { seedDemoUsers } from '../../../src/db/seed.js';
@@ -109,6 +110,38 @@ afterAll(async () => {
 });
 
 describe('F06 organizer event access', () => {
+  it('mounts organizer operations in the production application composition', async () => {
+    const composedApp = createApp({
+      config: {
+        databaseUrl: process.env.DATABASE_URL ?? 'postgres://catraca:catraca@localhost:5432/catraca',
+        sessionSecret: 'f06-app-composition-secret-with-more-than-32-characters',
+        partnerApiKey: 'f06-composition-test-key',
+        nodeEnv: 'test',
+        port: 3000,
+        host: '127.0.0.1',
+        cookieSecure: false,
+        trustProxy: false,
+      },
+      database: pool,
+    });
+    const organizer = request.agent(composedApp);
+    const loginPage = await organizer.get('/login').expect(200);
+    await organizer.post('/login').type('form').send({
+      _csrf: csrfFrom(loginPage.text),
+      email: 'organizador-a@catraca.local',
+      password: 'CatracaOrgA!2026',
+    }).expect(303);
+
+    const response = await organizer.get('/organizer/events').set('Accept', 'text/html');
+    expect(response.status).toBe(200);
+    expect(response.text).toContain(eventAName);
+
+    const management = await organizer.get(`/organizer/events/${eventAId}`).set('Accept', 'text/html');
+    expect(management.status).toBe(200);
+    expect(management.text).toContain('Check in ticket');
+    expect(management.text).toContain('<dt>Confirmados</dt>');
+  });
+
   it('lists and opens only the authenticated organizer’s own events', async () => {
     const organizerA = await login(app, 'organizador-a@catraca.local', 'CatracaOrgA!2026');
     const list = await organizerA.get('/organizer/events').set('Accept', 'text/html').expect(200);

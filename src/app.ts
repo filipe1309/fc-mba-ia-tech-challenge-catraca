@@ -8,6 +8,7 @@ import { csrfProtection } from './modules/identity/csrf.js';
 import { createIdentityRouter } from './modules/identity/routes.js';
 import { createSessionMiddleware } from './modules/identity/session-store.js';
 import { createEventsRouter } from './modules/events/events.routes.js';
+import { createOrganizerRouter } from './modules/organizer/organizer.routes.js';
 import { TicketingService } from './modules/ticketing/application/ticketing-service.js';
 import { TicketingRepository } from './modules/ticketing/infrastructure/ticketing-repository.js';
 import { TicketingMetrics } from './modules/ticketing/infrastructure/ticketing-metrics.js';
@@ -77,6 +78,7 @@ export function createApp(options: AppOptions = {}): express.Express {
   const { requireAuthenticated, requireOrganizer } = createAuthMiddleware(database);
   app.locals.auth = Object.freeze({ requireAuthenticated, requireOrganizer });
   app.locals.partnerApiKeyAuth = createPartnerApiKeyAuth(config.partnerApiKey);
+  app.use('/organizer', createOrganizerRouter(database));
   app.use(createEventsRouter(database));
 
   const errorHandler: ErrorRequestHandler = (error: unknown, _req, res, _next) => {
