@@ -440,6 +440,7 @@ export class TicketingRepository implements TicketingRepositoryPort {
       updated_at: Date;
       confirmed: number;
       pending: number;
+      available_seats: number;
       check_ins: number;
       revenue_cents: string;
       refunded: number;
@@ -448,7 +449,15 @@ export class TicketingRepository implements TicketingRepositoryPort {
               e.price_cents, e.status AS event_status, e.created_at, e.updated_at,
               count(t.id) FILTER (WHERE t.status = 'confirmed')::int AS confirmed,
               count(t.id) FILTER (WHERE t.status = 'pending')::int AS pending,
-              count(t.id) FILTER (WHERE t.status = 'confirmed' AND t.checked_in)::int AS check_ins,
+              CASE WHEN e.status = 'cancelled' THEN 0
+                   ELSE count(t.id) FILTER (WHERE t.status = 'confirmed' AND t.checked_in)::int
+              END AS check_ins,
+              CASE WHEN e.status = 'cancelled' THEN 0
+                   ELSE greatest(
+                     e.capacity - count(t.id) FILTER (WHERE t.status IN ('pending', 'confirmed')),
+                     0
+                   )::int
+              END AS available_seats,
               coalesce(sum(t.price_paid_cents) FILTER (WHERE t.status = 'confirmed'), 0)::text AS revenue_cents,
               count(t.id) FILTER (WHERE t.status = 'refunded')::int AS refunded
        FROM events e LEFT JOIN tickets t ON t.event_id = e.id
@@ -475,12 +484,11 @@ export class TicketingRepository implements TicketingRepositoryPort {
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
     });
-    const occupied = row.pending + row.confirmed;
     const summary: EventSalesSummary = Object.freeze({
       confirmed: row.confirmed,
       pending: row.pending,
-      checkIns: row.event_status === 'cancelled' ? 0 : row.check_ins,
-      availableSeats: row.event_status === 'cancelled' ? 0 : Math.max(row.capacity - occupied, 0),
+      checkIns: row.check_ins,
+      availableSeats: row.available_seats,
       revenueCents,
       refunded: row.refunded,
     });
