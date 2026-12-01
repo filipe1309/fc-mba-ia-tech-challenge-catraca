@@ -1,6 +1,6 @@
 import express from 'express';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
 import { seedDemoUsers } from '../../../src/db/seed.js';
@@ -10,6 +10,7 @@ import { csrfProtection } from '../../../src/modules/identity/csrf.js';
 import { createIdentityRouter } from '../../../src/modules/identity/routes.js';
 import { createSessionMiddleware } from '../../../src/modules/identity/session-store.js';
 import { createOrganizerRouter } from '../../../src/modules/organizer/organizer.routes.js';
+import { OrganizerService } from '../../../src/modules/organizer/organizer.service.js';
 import { PaymentWorker } from '../../../src/modules/ticketing/application/payment-worker.js';
 import { TicketingService } from '../../../src/modules/ticketing/application/ticketing-service.js';
 import { TicketingRepository } from '../../../src/modules/ticketing/infrastructure/ticketing-repository.js';
@@ -82,6 +83,27 @@ afterAll(async () => {
 });
 
 describe('F06 organizer dashboard', () => {
+  it('uses the owner-scoped F03 snapshot for a coherent dashboard read', async () => {
+    const eventId = await createPublishedEvent(`F06-dashboard-snapshot-${Date.now()}`, 4);
+    const eventsRepository = new EventsRepository(pool);
+    const ticketing = new TicketingService(new TicketingRepository(pool));
+    const getSnapshot = vi.spyOn(ticketing, 'getOwnedEventSalesSnapshot');
+    const organizerService = new OrganizerService(
+      eventsRepository,
+      new EventsService(eventsRepository),
+      ticketing,
+    );
+
+    const dashboard = await organizerService.getDashboard(organizerId, eventId);
+
+    expect(getSnapshot).toHaveBeenCalledTimes(1);
+    expect(getSnapshot).toHaveBeenCalledWith(organizerId, eventId);
+    expect(dashboard).not.toBeNull();
+    expect(dashboard!.event.capacity).toBe(
+      dashboard!.summary.availableSeats + dashboard!.summary.pending + dashboard!.summary.confirmed,
+    );
+  });
+
   it('uses the F03 snapshot for both channels and historical ticket prices, including cancelled-event projections', async () => {
     const repository = new TicketingRepository(pool);
     const ticketing = new TicketingService(repository, {

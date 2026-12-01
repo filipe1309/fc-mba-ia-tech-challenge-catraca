@@ -24,11 +24,8 @@ export class OrganizerService {
     return this.eventsRepository.findOwnedBy(organizerId, eventId);
   }
 
-  async getDashboard(organizerId: string, eventId: string): Promise<OrganizerDashboard | null> {
-    const event = await this.findOwnedEvent(organizerId, eventId);
-    if (!event) return null;
-    const summary = await this.ticketingService.getEventSalesSummary(event.id);
-    return Object.freeze({ event, summary });
+  getDashboard(organizerId: string, eventId: string): Promise<OrganizerDashboard | null> {
+    return this.ticketingService.getOwnedEventSalesSnapshot(organizerId, eventId);
   }
 
   async editEvent(organizerId: string, eventId: string, input: CreateEventInput): Promise<boolean> {
