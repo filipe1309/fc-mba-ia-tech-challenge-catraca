@@ -106,7 +106,7 @@ Os scripts-raiz devem delegar ao container de testes conforme harness do plano g
 - [ ] Escrever testes de cancelamento com tickets pending/confirmed/declined e jobs pendentes/concluídos; incluir falha injetada entre updates e verificar rollback total. Rodar `npm run test:integration -- --run tests/integration/ticketing/event-mutations.test.ts` para observar falhas.
 - [ ] Implementar cancelamento: event lock; lock de tickets em ordem de ID; job locks depois, também ordenados; uma transaction atualiza evento, pending→cancelled, confirmed→refunded e jobs do pending→cancelled. Revalidar estado no `WHERE` e preservar declined/terminal.
 - [ ] Implementar check-in com event→ticket, ordem de mensagens R10, condição atômica e sem job lock; evento cancelado retorna mensagem normativa.
-- [ ] Implementar projeção de painel por definições exatas: confirmed, pending, check-ins de confirmados, vagas, receita por `price_paid_cents`, refunded; evento cancelado força zero vagas/check-ins.
+- [ ] Implementar projeção de painel por definições exatas: confirmed, pending, check-ins de confirmados, vagas, receita por `price_paid_cents`, refunded; evento cancelado força zero vagas/check-ins. Para a gestão, expor `getOwnedEventSalesSnapshot(organizerId, eventId)` com campos do evento e métricas agregados na mesma instrução SQL e filtro de proprietário; manter `getEventSalesSummary(eventId)` para consumidores que precisam somente das métricas.
 - [ ] Reexecutar comando de mutações e consultar banco depois de cada cenário; cancelamento deve terminar sem esperar `due_at` de jobs lentos.
 
 ### Tarefa 7 — Permutações determinísticas e concorrência PostgreSQL
@@ -125,7 +125,7 @@ Os scripts-raiz devem delegar ao container de testes conforme harness do plano g
 - [ ] Escrever testes antes da instrumentação: captura de logs/telemetria não contém cartão completo nem qualquer dígito; métricas incluem counters/histograms/gauges nomeados e labels limitados; F04/F05/F06 chamam a mesma instância do serviço.
 - [ ] Implementar métricas da spec sem labels de alta cardinalidade nem informações pessoais, acrescentando observabilidade para wait de evento, duração de compra/cancelamento, transição, fila/atraso, candidato stale e violação de ocupação.
 - [ ] Expor a interface estável dos métodos `purchaseTicket`, `editEvent`, `cancelEvent`, `checkInTicket`, `getTicket`, `getEventSalesSummary` na composição real; não adicionar regras de canal nas rotas.
-- [ ] Rodar `npm run test:integration -- --run tests/integration/ticketing/privacy-and-metrics.test.ts` e os testes de consumo CF06/09/12 disponíveis em seus contratos reais.
+- [ ] Rodar `npm run test:integration -- --run tests/integration/ticketing/privacy-and-metrics.test.ts` e os testes de consumo CF06/09/12 disponíveis em seus contratos reais. Confirmar em CF12 que a leitura combinada usa `getOwnedEventSalesSnapshot` e que organizador diferente recebe `null` sem dados do evento.
 
 ### Tarefa 9 — Gate de feature e entrega do commit
 
