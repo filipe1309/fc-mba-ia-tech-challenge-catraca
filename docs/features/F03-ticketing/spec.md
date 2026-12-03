@@ -112,6 +112,9 @@ getTicket({ ticketId })
 
 getEventSalesSummary({ eventId })
   -> { confirmed, pending, checkIns, availableSeats, revenueCents, refunded }
+
+getOwnedEventSalesSnapshot(organizerId, eventId)
+  -> { event, summary } | null
 ```
 
 Tipos TypeScript das projeções: `TicketStatus = 'pending' | 'confirmed' | 'declined' | 'cancelled' | 'refunded'`; `PurchaseResult = { ticketId: string; code: string; eventId: string; status: 'pending'; pricePaidCents: number }`; `EventSalesSummary = { confirmed: number; pending: number; checkIns: number; availableSeats: number; revenueCents: number; refunded: number }`. Todos os valores de contagem são inteiros não negativos. `availableSeats` é zero para evento cancelado e, caso contrário, `max(capacity - pending - confirmed, 0)`.
@@ -161,6 +164,8 @@ Para resultado liberado, condicionar update a `status='confirmed' AND checked_in
 
 Painel lê uma agregação consistente de tickets e evento; `availableSeats = 0` se cancelado, senão `capacity - COUNT(pending, confirmed)`; `revenueCents` soma `price_paid_cents` somente de `confirmed`; `confirmed` inclui check-in; `checkIns` conta `confirmed AND checked_in`; `refunded` conta estornados. Evento cancelado sempre projeta `checkIns=0` e `availableSeats=0`; `declined` não entra em ocupação/receita.
 
+Para a página de gestão, `getOwnedEventSalesSnapshot(organizerId, eventId)` filtra propriedade e agrega os campos do evento e as métricas em uma única instrução SQL. O retorno é `{ event, summary }`; recurso inexistente ou não pertencente ao organizador retorna `null`, sem carregar uma segunda leitura de evento. O método existente `getEventSalesSummary(eventId)` permanece compatível com consumidores que precisam somente das métricas.
+
 ### 5.5 Worker, liquidação e candidatos obsoletos — F03-AC03/07
 
 O worker procura candidatos `state='pending' AND due_at <= clock_timestamp()` pelo índice parcial. A consulta de candidatos é somente leitura e não mantém lock/lease de job: um candidato pode ficar obsoleto entre seleção e liquidação, e o protocolo abaixo sempre revalida. Cada candidato é processado em transação independente, sem bloqueio em lote.
@@ -179,7 +184,7 @@ Estes contratos são os limites que os consumidores usam. Toda evidência abaixo
 | --- | --- | --- |
 | F04 / CF06 | `purchaseTicket` storefront, `getTicket`, `getEventSalesSummary` | Sessão real de participante F01 fornece identidade; evento publicado real de F02 permite compra; resposta imediata é pending com code; pending/confirmed ocupa vaga; recusa libera; falta de vaga vira mensagem da vitrine; somente conta interna dona lê em “Meus ingressos”. F03 não implementa autenticação nem a interface. |
 | F05 / CF09 | `purchaseTicket` partner, `getTicket`, listagem/ocupação F03, `cancelEvent` | Rotas F05 autenticam com F01, obtêm evento real de F02 e chamam F03; retorno `202 pending`, leitura reflete liquidação, disponibilidade considera pendentes/confirmados, cancelamento e rajada seguem núcleo; F05 traduz erros para códigos/status do contrato fixo. |
-| F06 / CF12 | `editEvent`, `cancelEvent`, `checkInTicket`, `getEventSalesSummary` | Gestão real usa propriedade/autorização F01 e evento F02; ticket originado pela vitrine e ticket parceiro alimentam check-in/painel/cancelamento; preço de cada compra permanece congelado; cancelamento reporta transições corretas e painel terminal. |
+| F06 / CF12 | `editEvent`, `cancelEvent`, `checkInTicket`, `getEventSalesSummary`, `getOwnedEventSalesSnapshot` | Gestão real usa propriedade/autorização F01 e evento F02; ticket originado pela vitrine e ticket parceiro alimentam check-in/painel/cancelamento; preço de cada compra permanece congelado; cancelamento reporta transições corretas e painel terminal. A página de gestão obtém evento e métricas pelo snapshot proprietário de statement único. |
 
 CF02: teste de ponta a ponta inicia sessão real F01, faz compra pelo serviço comum com participante válido, verifica `participant_user_id`, e então tenta identidade ausente/inválida; nenhuma linha `tickets` ou `payment_jobs` aparece para a tentativa inválida. CF03: fixtures de evento são criadas/publicadas pelo serviço real F02; compra real recusa draft, habilita após publicar, congela o preço observado e bloqueia edição de capacidade abaixo da ocupação real.
 

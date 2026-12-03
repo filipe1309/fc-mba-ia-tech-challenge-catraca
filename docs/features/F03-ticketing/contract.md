@@ -87,6 +87,7 @@ As pausas dos testes devem ser barreiras/hook de teste explícito que controla o
 | F03-T33 / CF12 | Com F06/F01/F02 reais, criar um ticket storefront e outro partner, liquidar, fazer check-in, alterar preço entre compras e cancelar evento em fixture separada. | Check-in encontra tickets de ambos canais; painel soma preço histórico certo, confirmed/pending/check-ins/available/refunded conforme spec; cancelamento gera `cancelled`/`refunded`, receita confirmada zero e check-ins/vagas zero. |
 | F03-T34 | Executar checks R10 pelo serviço real: código inexistente/outro evento, evento cancelado, ticket pendente/declined/refunded, confirmado já usado e confirmado válido. | Mensagens exatas e precedência R10; uma disputa de check-in produz uma única `Entrada liberada`; nenhum status de ticket muda por check-in. |
 | F03-T35 | Comparar `getEventSalesSummary` com query independente sobre `tickets` para combinações pending/confirmed/declined/cancelled/refunded e checked_in; repetir em evento cancelado. | Cada métrica bate definição; receita só inclui confirmed e preço histórico; `refunded` não conta receita/confirmados; evento cancelado projeta zero disponibilidade/check-ins. |
+| F03-T36 / CF12 | Como organizador A, obter `getOwnedEventSalesSnapshot(A, eventId)` para evento próprio com venda pendente; conferir evento e métricas no mesmo retorno. Repetir com organizador B e com evento inexistente. | Retorna `{ event, summary }` com propriedade, todos os campos atuais do evento e seis métricas agregadas em uma instrução SQL; organizador incorreto/inexistente recebe `null`. Evidência de código/query confirma uma única instrução, evitando combinar snapshots divergentes. O método `getEventSalesSummary` permanece compatível com os demais consumidores. |
 
 ## 3. Mapeamento F03-AC → itens
 
@@ -96,9 +97,9 @@ As pausas dos testes devem ser barreiras/hook de teste explícito que controla o
 | F03-AC02 — não exceder lotação, 30 compras × 2 rodadas (R07) | F03-T04, T10–T13, T19–T21 | PostgreSQL real, 30 POSTs por rodada, 2 eventos novos |
 | F03-AC03 — outcomes, liberação, restart e duplicidade (R08) | F03-T09, T14–T16, T22–T26 | Worker e DB reais; todos os finais e janelas em T22–T23 |
 | F03-AC04 — edição/data/capacidade/preço histórico (R01/R03) | F03-T05, T06, T10, T11 | F02 real para evento; PostgreSQL real para corrida |
-| F03-AC05 — código único e projeção (R09) | F03-T07, T30, T34, T35 | Serviço/DB reais; sem associação por e-mail |
+| F03-AC05 — código único e projeção (R09) | F03-T07, T30, T34, T35, T36 | Serviço/DB reais; sem associação por e-mail; snapshot protegido por organizador |
 | F03-AC06 — cancelamento terminal ≤10 s e resposta tardia no-op (R11) | F03-T12, T13, T14–T18, T27, T32, T33 | PG real, worker real, F05/F06 reais para CF09/12 |
-| F03-AC07 — rollback, concorrência, ordem, stale/idempotência e auditoria | F03-T08, T10–T19, T25–T30 | PG real, falhas injetadas, workers reais e métricas |
+| F03-AC07 — rollback, concorrência, ordem, stale/idempotência e auditoria | F03-T08, T10–T19, T25–T30, T36 | PG real, falhas injetadas, workers reais, métricas e consistência do snapshot |
 
 Critérios F03-AC01–07 preservam IDs do PRD; falha em qualquer item obrigatório reprova o critério associado. Passar item unitário sem o fluxo real não prova aceitação cross-feature.
 
@@ -110,7 +111,7 @@ Critérios F03-AC01–07 preservam IDs do PRD; falha em qualquer item obrigatór
 | CF03 | F02→F03: rascunho não vende; publicação habilita; preço congela; capacidade respeita ocupação. | F03-T03–T06, T10, T11 |
 | CF06 | F03→F04: pending/confirmed/declined/código/vaga são refletidos pela vitrine real; recusa libera e esgotamento é claro. | F03-T31, apoiado por T01, T09, T24 |
 | CF09 | F03→F05: API real usa reserva, estados, ocupação, cancelamento e concorrência do núcleo. | F03-T20–T27, T32 |
-| CF12 | F03→F06: os dois canais alimentam check-in, preço histórico, painel e cancelamento. | F03-T05, T07, T27, T33–T35 |
+| CF12 | F03→F06: os dois canais alimentam check-in, preço histórico, painel e cancelamento. | F03-T05, T07, T27, T33–T36 |
 
 CF01/04/05/07/08/10/11 são responsabilidade de outros contratos; F03 não os declara aprovados. Os contratos F04/F05/F06 devem mapear também as arestas que consomem F03, conforme PRD; este contrato cobre a prova F03 e aponta os itens exatos a executar.
 

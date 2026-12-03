@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
 import { seedDemoUsers } from '../../../src/db/seed.js';
@@ -292,6 +292,54 @@ describe('F03 event mutations', () => {
       revenue_cents: 20_000,
       refunded: 0,
     });
+  });
+
+  it('returns an owner-filtered event and its metrics as one dashboard snapshot', async () => {
+    const eventId = await createPublishedEvent(4, 12_500);
+    const repository = new TicketingRepository(pool);
+    const service = new TicketingService(repository, {
+      schedulePayment: () => ({ outcome: 'approved', delayMs: 35_000 }),
+    });
+    const eventBeforePurchase = await new EventsRepository(pool).findOwnedBy(organizerId, eventId);
+    expect(eventBeforePurchase).not.toBeNull();
+
+    await service.purchaseTicket({
+      eventId,
+      channel: 'partner',
+      buyerEmail: 'dashboard-snapshot@example.test',
+      cardNumber: '1111111111110001',
+    });
+
+    const snapshotQuery = vi.spyOn(pool, 'query');
+    const snapshot = await service.getOwnedEventSalesSnapshot(organizerId, eventId);
+    const aggregateSql = snapshotQuery.mock.calls.find(([query]) =>
+      typeof query === 'string' && query.includes('WHERE e.organizer_id = $1 AND e.id = $2'))?.[0];
+    snapshotQuery.mockRestore();
+    expect(aggregateSql).toContain('AS available_seats');
+    expect(snapshot).toMatchObject({
+      event: {
+        id: eventId,
+        organizerId,
+        name: eventBeforePurchase!.name,
+        startsAt: eventBeforePurchase!.startsAt,
+        venue: eventBeforePurchase!.venue,
+        capacity: 4,
+        priceCents: 12_500,
+        status: 'published',
+        createdAt: eventBeforePurchase!.createdAt,
+        updatedAt: eventBeforePurchase!.updatedAt,
+      },
+      summary: {
+        confirmed: 0,
+        pending: 1,
+        checkIns: 0,
+        availableSeats: 3,
+        revenueCents: 0,
+        refunded: 0,
+      },
+    });
+    await expect(service.getOwnedEventSalesSnapshot(randomUUID(), eventId)).resolves.toBeNull();
+    await expect(service.getOwnedEventSalesSnapshot(organizerId, randomUUID())).resolves.toBeNull();
   });
 
   it('rolls back all cancellation writes and emits no transition metrics when job terminalization fails', async () => {
