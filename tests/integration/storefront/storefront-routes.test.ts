@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 import express from 'express';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
 import { seedDemoUsers } from '../../../src/db/seed.js';
@@ -24,6 +25,7 @@ const csrfFrom = (html: string): string => {
 
 let organizerId: string;
 let participantId: string;
+let paymentWorker: PaymentWorker;
 const eventIds: string[] = [];
 
 beforeAll(async () => {
@@ -39,9 +41,12 @@ beforeAll(async () => {
     ['participante@catraca.local'],
   );
   participantId = participant.rows[0]!.id;
+  paymentWorker = new PaymentWorker(new TicketingRepository(pool));
+  paymentWorker.start();
 });
 
 afterAll(async () => {
+  await paymentWorker?.stop();
   if (eventIds.length > 0) {
     await pool.query(
       'DELETE FROM payment_jobs WHERE ticket_id IN (SELECT id FROM tickets WHERE event_id = ANY($1::uuid[]))',
@@ -116,6 +121,19 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
     expect(form.text).toContain('action="/participants"');
     const csrfToken = csrfFrom(form.text);
     const email = `f04-${randomUUID()}@example.test`;
+
+    const invalidEmail = `f04-invalid-${randomUUID()}@example.test`;
+    await client.post('/participants').type('form').send({
+      _csrf: csrfToken,
+      name: 'F04 Invalid Participant',
+      email: invalidEmail,
+      password: 'short',
+    }).expect(422);
+    const invalidRegistration = await pool.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM users WHERE email = $1',
+      [invalidEmail],
+    );
+    expect(invalidRegistration.rows).toEqual([{ count: 0 }]);
 
     await client
       .post('/participants')
@@ -224,7 +242,22 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
   it('requires participant authentication and reports the exact sold-out message', async () => {
     const app = createApp();
     const eventId = await createEvent(1);
+    const anonymous = request.agent(app);
+    const loginPage = await anonymous.get('/login').expect(200);
+    await anonymous
+      .post(`/events/${eventId}/purchases`)
+      .set('Accept', 'text/html')
+      .type('form')
+      .send({ _csrf: csrfFrom(loginPage.text), cardNumber: '1111111111110001' })
+      .expect(303)
+      .expect('Location', '/login');
     await request(app).get('/my/tickets').set('Accept', 'text/html').expect(303).expect('Location', '/login');
+    const anonymousPurchases = await pool.query<{ tickets: number; jobs: number }>(
+      `SELECT (SELECT count(*)::int FROM tickets WHERE event_id = $1) AS tickets,
+              (SELECT count(*)::int FROM payment_jobs j JOIN tickets t ON t.id = j.ticket_id WHERE t.event_id = $1) AS jobs`,
+      [eventId],
+    );
+    expect(anonymousPurchases.rows).toEqual([{ tickets: 0, jobs: 0 }]);
 
     const buyer = await loginParticipant(app);
     const form = await buyer.get(`/events/${eventId}/purchases/new`).expect(200);
@@ -294,8 +327,7 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
     expect(pending.text).toContain('pendente');
     expect((await buyer.get('/')).text).toContain('Ingressos esgotados');
 
-    await new Promise((resolve) => setTimeout(resolve, 2_700));
-    await new PaymentWorker(new TicketingRepository(pool), { batchSize: 1_000 }).processDueJobs(eventId);
+    await new Promise((resolve) => setTimeout(resolve, 2_800));
     const declined = await buyer.get(declineUrl).expect(200);
     expect(declined.text).toContain('recusado');
     expect((await buyer.get('/')).text).toContain('Vagas disponíveis: 1');
@@ -306,6 +338,9 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
       .type('form')
       .send({ _csrf: csrfFrom(approvedForm.text), cardNumber: '1111111111110001' })
       .expect(303);
+    expect((await buyer.get(approvedPurchase.headers.location).expect(200)).text).toContain('pendente');
+    await new Promise((resolve) => setTimeout(resolve, 2_800));
+    expect((await buyer.get(approvedPurchase.headers.location).expect(200)).text).toContain('confirmado');
     const persisted = await pool.query<{ statuses: string[]; tickets: number; jobs: number; occupied: number }>(
       `SELECT array_agg(t.status ORDER BY t.created_at ASC) AS statuses,
               count(t.id)::int AS tickets,
@@ -314,26 +349,26 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
        FROM tickets t JOIN payment_jobs j ON j.ticket_id = t.id WHERE t.event_id = $1`,
       [eventId],
     );
-    expect(persisted.rows).toEqual([{ statuses: ['declined', 'pending'], tickets: 2, jobs: 2, occupied: 1 }]);
+    expect(persisted.rows).toEqual([{ statuses: ['declined', 'confirmed'], tickets: 2, jobs: 2, occupied: 1 }]);
     expect(approvedPurchase.headers.location).toMatch(/^\/purchases\/[0-9a-f-]+$/);
-  });
+  }, 15_000);
 
   it('renders the current persisted status after F03 settles the payment job', async () => {
     const app = createApp();
     const eventId = await createEvent(2);
     const buyer = await loginParticipant(app);
     const form = await buyer.get(`/events/${eventId}/purchases/new`).expect(200);
+    const submittedAt = performance.now();
     const purchase = await buyer
       .post(`/events/${eventId}/purchases`)
       .type('form')
       .send({ _csrf: csrfFrom(form.text), cardNumber: '1111111111110001' })
       .expect(303);
+    expect(performance.now() - submittedAt).toBeLessThan(2_000);
     const ticketId = purchase.headers.location.split('/').at(-1)!;
     const initial = await buyer.get(purchase.headers.location).expect(200);
     expect(initial.text).toContain('pendente');
-
-    await new Promise((resolve) => setTimeout(resolve, 2_700));
-    await new PaymentWorker(new TicketingRepository(pool)).processDueJobs(eventId);
+    await new Promise((resolve) => setTimeout(resolve, 2_800));
     const reloaded = await buyer.get(purchase.headers.location).expect(200);
     expect(reloaded.text).toContain('confirmado');
     const stored = await pool.query<{ status: string }>('SELECT status FROM tickets WHERE id = $1', [ticketId]);
@@ -379,17 +414,102 @@ describe('F04 storefront routes with F01, F02, and F03 providers', () => {
       cardNumber: '1111111111110001',
     }).expect(303);
 
-    await new Promise((resolve) => setTimeout(resolve, 2_700));
     const ticketing = new TicketingService(new TicketingRepository(pool));
-    await new PaymentWorker(new TicketingRepository(pool)).processDueJobs(eventId);
+    await new Promise((resolve) => setTimeout(resolve, 2_800));
+    const confirmedTicket = await ticketing.getTicket(purchase.headers.location.split('/').at(-1)!);
+    expect(confirmedTicket).toMatchObject({ status: 'confirmed', checkedIn: false });
+    const checkIn = await ticketing.checkInTicket({ eventId, code: confirmedTicket.code });
+    expect(checkIn.result).toBe('Entrada liberada');
+    const checkedInTicket = await ticketing.getTicket(confirmedTicket.id);
+    expect(checkedInTicket).toMatchObject({ status: 'confirmed', checkedIn: true });
+    expect((await buyer.get('/my/tickets').expect(200)).text).toContain('Status: confirmado');
     await ticketing.cancelEvent({ eventId, organizerId });
 
     const publicEvents = await buyer.get('/').expect(200);
     expect(publicEvents.text).not.toContain(event.rows[0]!.name);
     const tickets = await buyer.get('/my/tickets').expect(200);
     expect(tickets.text).toContain('estornado');
-    const ticketId = purchase.headers.location.split('/').at(-1)!;
-    const ticket = await pool.query<{ status: string }>('SELECT status FROM tickets WHERE id = $1', [ticketId]);
-    expect(ticket.rows).toEqual([{ status: 'refunded' }]);
+    const ticket = await pool.query<{ status: string; checked_in: boolean }>(
+      'SELECT status, checked_in FROM tickets WHERE id = $1',
+      [confirmedTicket.id],
+    );
+    expect(ticket.rows).toEqual([{ status: 'refunded', checked_in: true }]);
+    expect(tickets.text).toContain('estornado');
+
+    const pendingEventId = await createEvent(1);
+    const pendingForm = await buyer.get(`/events/${pendingEventId}/purchases/new`).expect(200);
+    const pendingPurchase = await buyer.post(`/events/${pendingEventId}/purchases`).type('form').send({
+      _csrf: csrfFrom(pendingForm.text),
+      cardNumber: '1111111111110003',
+    }).expect(303);
+    expect((await buyer.get(pendingPurchase.headers.location).expect(200)).text).toContain('pendente');
+    await ticketing.cancelEvent({ eventId: pendingEventId, organizerId });
+    const cancelledTickets = await buyer.get('/my/tickets').expect(200);
+    expect(cancelledTickets.text).toContain('cancelado');
+    const pendingTicketId = pendingPurchase.headers.location.split('/').at(-1)!;
+    const cancelledTicket = await pool.query<{ status: string; checked_in: boolean }>(
+      'SELECT status, checked_in FROM tickets WHERE id = $1',
+      [pendingTicketId],
+    );
+    expect(cancelledTicket.rows).toEqual([{ status: 'cancelled', checked_in: false }]);
+  });
+
+  it('keeps confirmed tickets occupying capacity after the background worker settles approval', async () => {
+    const app = createApp();
+    const eventId = await createEvent(1);
+    const buyer = await loginParticipant(app);
+    const form = await buyer.get(`/events/${eventId}/purchases/new`).expect(200);
+    const submittedAt = performance.now();
+    const purchase = await buyer.post(`/events/${eventId}/purchases`).type('form').send({
+      _csrf: csrfFrom(form.text),
+      cardNumber: '1111111111110001',
+    }).expect(303);
+    expect(performance.now() - submittedAt).toBeLessThan(2_000);
+    expect((await buyer.get(purchase.headers.location).expect(200)).text).toContain('pendente');
+    expect((await buyer.get('/').expect(200)).text).toContain('Ingressos esgotados');
+
+    await new Promise((resolve) => setTimeout(resolve, 2_800));
+    expect((await buyer.get(purchase.headers.location).expect(200)).text).toContain('confirmado');
+    expect((await buyer.get('/').expect(200)).text).toContain('Ingressos esgotados');
+
+    const rejected = await buyer.post(`/events/${eventId}/purchases`).type('form').send({
+      _csrf: csrfFrom(form.text),
+      cardNumber: '1111111111110001',
+    }).expect(409);
+    expect(rejected.text).toContain('Ingressos esgotados');
+    const persisted = await pool.query<{ status: string; tickets: number; jobs: number; occupied: number }>(
+      `SELECT min(t.status) AS status, count(t.id)::int AS tickets, count(j.id)::int AS jobs,
+              count(t.id) FILTER (WHERE t.status IN ('pending', 'confirmed'))::int AS occupied
+       FROM tickets t JOIN payment_jobs j ON j.ticket_id = t.id WHERE t.event_id = $1`,
+      [eventId],
+    );
+    expect(persisted.rows).toEqual([{ status: 'confirmed', tickets: 1, jobs: 1, occupied: 1 }]);
+  });
+
+  it('never includes a submitted PAN in captured application logs', async () => {
+    const app = createApp();
+    const eventId = await createEvent(1);
+    const buyer = await loginParticipant(app);
+    const form = await buyer.get(`/events/${eventId}/purchases/new`).expect(200);
+    const pan = '1111111111110001';
+    const logSpies = [
+      vi.spyOn(console, 'log').mockImplementation(() => undefined),
+      vi.spyOn(console, 'info').mockImplementation(() => undefined),
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined),
+      vi.spyOn(console, 'error').mockImplementation(() => undefined),
+    ];
+    try {
+      const purchase = await buyer.post(`/events/${eventId}/purchases`).type('form').send({
+        _csrf: csrfFrom(form.text),
+        cardNumber: pan,
+      }).expect(303);
+      expect((await buyer.get(purchase.headers.location).expect(200)).text).toContain('pendente');
+      await new Promise((resolve) => setTimeout(resolve, 2_800));
+      expect((await buyer.get(purchase.headers.location).expect(200)).text).toContain('confirmado');
+      const capturedLogs = logSpies.flatMap((spy) => spy.mock.calls.flat()).map(String).join('\n');
+      expect(capturedLogs).not.toContain(pan);
+    } finally {
+      logSpies.forEach((spy) => spy.mockRestore());
+    }
   });
 });
