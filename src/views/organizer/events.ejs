@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your events · Catraca</title>
+</head>
+<body>
+  <main>
+    <h1>Your events</h1>
+    <ul>
+      <% for (const event of events) { %>
+        <li>
+          <a href="/organizer/events/<%= event.id %>"><%= event.name %></a>
+          — <span><%= event.status %></span>
+          — <span><%= event.venue %></span>
+          — <time datetime="<%= event.startsAt %>"><%= event.startsAt %></time>
+        </li>
+      <% } %>
+    </ul>
+  </main>
+</body>
+</html>

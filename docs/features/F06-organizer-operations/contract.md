@@ -1,7 +1,7 @@
 # F06 — Operação do organizador: contrato de avaliação
 
 **Escopo avaliado:** F06-AC01–06 e dependências cross-feature CF10–12.
-**Estado:** contrato de avaliação; nenhum teste descrito aqui foi executado e não há implementação F06 afirmada por este documento.
+**Estado:** contrato normativo de avaliação da candidata F06; há implementação e testes automatizados parciais, mas este documento não afirma aprovação independente nem conclusão dos itens descritos.
 **Fontes:** `DESAFIO.md` (R01–R13), `docs/PRD.md` (F06 e CF10–12), `spec.md` e `plan.md` desta pasta.
 
 ## 1. Acordo entre implementador e avaliador
@@ -121,7 +121,7 @@ Executar duas submissões concorrentes do mesmo ticket confirmado ainda não usa
 1. No evento de painel ativo, criar um ticket de vitrine confirmado a 10000, executar check-in e criar ticket de API confirmado a 15000 após alteração de preço. Adicionar um ticket pendente e um recusado. Contabilizar estados pelo ticket, não por estimativa de resposta HTTP.
 2. Com capacidade 6 e somente dois confirmados e um pendente ocupando vagas, painel deve mostrar exatamente: `Confirmados 2`, `Pendentes 1`, `Check-ins 1`, `Vagas disponíveis 3`, `Receita R$ 250,00`, `Estornados 0`.
 3. Verificar que pendente e recusado não somam receita e que recusado não ocupa vaga. Ingressos de API e vitrine entram nas mesmas métricas.
-4. Ler painel sob alteração concorrente controlada e garantir que os números representam um snapshot coerente, obtido por uma agregação ou transação consistente, nunca combinação de snapshots divergentes.
+4. Ler painel sob alteração concorrente controlada e garantir que os números representam um snapshot coerente, nunca combinação de snapshots divergentes. A leitura da página deve usar `getOwnedEventSalesSnapshot(organizerId, eventId)` de F03, que filtra propriedade e retorna evento + métricas na mesma instrução SQL; organizador alheio ou evento inexistente deve resultar em 404 genérico sem dados.
 5. Em outro evento, cancelar o evento ativo com um ticket confirmado que já passou por check-in, um confirmado sem check-in e um pendente. Esperado: painel `Confirmados 0`, `Pendentes 0`, `Check-ins 0`, `Vagas disponíveis 0`, `Receita R$ 0,00`, `Estornados 2`; o pendente fica `cancelled` e não aumenta os estornos.
 6. Consultar o ticket usado que foi estornado. Esperado: status `refunded` e histórico `checkedIn=true` continuam disponíveis; o painel não converte esse histórico em check-in operacional no evento cancelado.
 
