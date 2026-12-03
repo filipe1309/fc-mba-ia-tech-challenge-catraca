@@ -82,8 +82,11 @@ afterAll(async () => {
     await pool.query('DELETE FROM tickets WHERE event_id = ANY($1::uuid[])', [eventIds]);
     await pool.query('DELETE FROM events WHERE id = ANY($1::uuid[])', [eventIds]);
   }
+  const sessionUserIds = [organizerId, participantId].filter((id): id is string => Boolean(id));
+  if (sessionUserIds.length > 0) {
+    await pool.query("DELETE FROM sessions WHERE sess->>'userId' = ANY($1::text[])", [sessionUserIds]);
+  }
   if (participantId) {
-    await pool.query("DELETE FROM sessions WHERE sess->>'userId' = $1", [participantId]);
     await pool.query('DELETE FROM users WHERE id = $1', [participantId]);
   }
   await closePool();
