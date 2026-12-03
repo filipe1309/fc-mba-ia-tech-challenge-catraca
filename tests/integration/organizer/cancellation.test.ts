@@ -1,10 +1,12 @@
 import express from 'express';
 import request from 'supertest';
+import { performance } from 'node:perf_hooks';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
 import { seedDemoUsers } from '../../../src/db/seed.js';
 import { EventsRepository } from '../../../src/modules/events/events.repository.js';
+import { createEventsRouter } from '../../../src/modules/events/events.routes.js';
 import { EventsService } from '../../../src/modules/events/events.service.js';
 import { csrfProtection } from '../../../src/modules/identity/csrf.js';
 import { createIdentityRouter } from '../../../src/modules/identity/routes.js';
@@ -18,6 +20,7 @@ let organizerId: string;
 let participantId: string;
 let eventId: string;
 let app: express.Express;
+const eventName = `F06-cancel-${Date.now()}`;
 
 const csrfFrom = (html: string) => {
   const token = /name="_csrf" value="([^"]+)"/.exec(html)?.[1];
@@ -48,7 +51,7 @@ beforeAll(async () => {
   const events = new EventsService(new EventsRepository(pool));
   const actor = { id: organizerId, role: 'organizer' as const };
   const draft = await events.createDraft(actor, {
-    name: `F06-cancel-${Date.now()}`,
+    name: eventName,
     startsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
     venue: 'Cancellation Hall',
     capacity: 6,
@@ -63,6 +66,7 @@ beforeAll(async () => {
   app.use(csrfProtection);
   app.use(createIdentityRouter(pool, false));
   app.use('/organizer', createOrganizerRouter(pool));
+  app.use(createEventsRouter(pool));
 });
 
 afterAll(async () => {
@@ -78,7 +82,10 @@ describe('F06 organizer cancellation', () => {
   it('delegates cancellation to F03 and keeps late settlement terminal', async () => {
     const repository = new TicketingRepository(pool);
     const ticketing = new TicketingService(repository, {
-      schedulePayment: () => ({ outcome: 'approved', delayMs: 0 }),
+      schedulePayment: (cardNumber) => ({
+        outcome: cardNumber.endsWith('0002') ? 'declined' : 'approved',
+        delayMs: 0,
+      }),
     });
     const worker = new PaymentWorker(repository);
     const confirmed = await ticketing.purchaseTicket({
@@ -90,11 +97,17 @@ describe('F06 organizer cancellation', () => {
     });
     await worker.processDueJobs(eventId);
     expect((await ticketing.checkInTicket({ eventId, code: confirmed.code })).result).toBe('Entrada liberada');
-    const pending = await ticketing.purchaseTicket({
+    const lateApproval = await ticketing.purchaseTicket({
       eventId,
       channel: 'partner',
       buyerEmail: `f06-cancel-pending-${Date.now()}@example.test`,
       cardNumber: '4111111111110004',
+    });
+    const lateDecline = await ticketing.purchaseTicket({
+      eventId,
+      channel: 'partner',
+      buyerEmail: `f06-cancel-late-decline-${Date.now()}@example.test`,
+      cardNumber: '4111111111110002',
     });
 
     const organizer = await login();
@@ -102,40 +115,62 @@ describe('F06 organizer cancellation', () => {
     const token = csrfFrom(management.text);
     let releaseCandidate!: () => void;
     let candidateReady!: () => void;
+    let heldCandidate = false;
     const candidateIsReady = new Promise<void>((resolve) => { candidateReady = resolve; });
     const holdCandidate = new Promise<void>((resolve) => { releaseCandidate = resolve; });
     const delayedWorker = new PaymentWorker(repository, {
       beforeProcessCandidate: async () => {
-        candidateReady();
-        await holdCandidate;
+        if (!heldCandidate) {
+          heldCandidate = true;
+          candidateReady();
+          await holdCandidate;
+        }
       },
     });
     const settlement = delayedWorker.processDueJobs(eventId);
     await candidateIsReady;
 
+    const cancellationStartedAt = performance.now();
     await organizer.post(`/organizer/events/${eventId}/cancel`).type('form').send({ _csrf: token }).expect(303);
+    expect(performance.now() - cancellationStartedAt).toBeLessThanOrEqual(10_000);
     releaseCandidate();
     expect(await settlement).toBe(0);
 
     const statuses = await pool.query<{ id: string; status: string; checked_in: boolean }>(
       'SELECT id, status, checked_in FROM tickets WHERE id = ANY($1::uuid[]) ORDER BY id',
-      [[confirmed.ticketId, pending.ticketId]],
+      [[confirmed.ticketId, lateApproval.ticketId, lateDecline.ticketId]],
     );
     expect(statuses.rows).toEqual([
       { id: confirmed.ticketId, status: 'refunded', checked_in: true },
-      { id: pending.ticketId, status: 'cancelled', checked_in: false },
+      { id: lateApproval.ticketId, status: 'cancelled', checked_in: false },
+      { id: lateDecline.ticketId, status: 'cancelled', checked_in: false },
     ].sort((left, right) => left.id.localeCompare(right.id)));
-    const jobs = await pool.query<{ ticket_id: string; state: string; terminal_reason: string | null }>(
-      'SELECT ticket_id, state, terminal_reason FROM payment_jobs WHERE ticket_id = ANY($1::uuid[]) ORDER BY ticket_id',
-      [[confirmed.ticketId, pending.ticketId]],
+    const jobs = await pool.query<{ ticket_id: string; state: string; outcome: string; terminal_reason: string | null }>(
+      'SELECT ticket_id, state, outcome, terminal_reason FROM payment_jobs WHERE ticket_id = ANY($1::uuid[]) ORDER BY ticket_id',
+      [[confirmed.ticketId, lateApproval.ticketId, lateDecline.ticketId]],
     );
-    expect(jobs.rows.find((job) => job.ticket_id === pending.ticketId)).toMatchObject({
+    expect(jobs.rows.find((job) => job.ticket_id === lateApproval.ticketId)).toMatchObject({
       state: 'cancelled',
+      outcome: 'approved',
+      terminal_reason: 'event_cancelled',
+    });
+    expect(jobs.rows.find((job) => job.ticket_id === lateDecline.ticketId)).toMatchObject({
+      state: 'cancelled',
+      outcome: 'declined',
       terminal_reason: 'event_cancelled',
     });
 
     const event = await pool.query<{ status: string }>('SELECT status FROM events WHERE id = $1', [eventId]);
     expect(event.rows).toEqual([{ status: 'cancelled' }]);
+    const publicListing = await request(app).get('/events').expect(200);
+    expect(publicListing.text).not.toContain(eventName);
+    await request(app).get(`/events/${eventId}`).expect(404);
+    await expect(ticketing.purchaseTicket({
+      eventId,
+      channel: 'partner',
+      buyerEmail: `f06-cancel-denied-${Date.now()}@example.test`,
+      cardNumber: '4111111111110001',
+    })).rejects.toMatchObject({ code: 'event_not_available' });
     await organizer.post(`/organizer/events/${eventId}/cancel`).type('form').send({ _csrf: token }).expect(303);
     await organizer.get(`/organizer/events/${eventId}`).expect(200)
       .expect((response) => {
@@ -158,5 +193,7 @@ describe('F06 organizer cancellation', () => {
     }).expect(409);
     await organizer.post(`/organizer/events/${eventId}/publish`).type('form').send({ _csrf: token }).expect(409);
     expect((await ticketing.getTicket(confirmed.ticketId)).checkedIn).toBe(true);
+    expect((await ticketing.getTicket(lateApproval.ticketId)).status).toBe('cancelled');
+    expect((await ticketing.getTicket(lateDecline.ticketId)).status).toBe('cancelled');
   });
 });

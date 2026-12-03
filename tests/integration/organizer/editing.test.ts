@@ -5,6 +5,7 @@ import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
 import { seedDemoUsers } from '../../../src/db/seed.js';
 import { EventsRepository } from '../../../src/modules/events/events.repository.js';
+import { createEventsRouter } from '../../../src/modules/events/events.routes.js';
 import { EventsService } from '../../../src/modules/events/events.service.js';
 import { csrfProtection } from '../../../src/modules/identity/csrf.js';
 import { createIdentityRouter } from '../../../src/modules/identity/routes.js';
@@ -63,6 +64,7 @@ beforeAll(async () => {
   app.use(csrfProtection);
   app.use(createIdentityRouter(pool, false));
   app.use('/organizer', createOrganizerRouter(pool));
+  app.use(createEventsRouter(pool));
 });
 
 afterAll(async () => {
@@ -102,6 +104,22 @@ describe('F06 organizer event editing', () => {
       buyerEmail: `f06-old-pending-${Date.now()}@example.test`,
       cardNumber: '4111111111110004',
     });
+    const originalEvent = await pool.query(
+      `SELECT name, starts_at::text AS starts_at, venue, capacity, price_cents, status
+       FROM events WHERE id = $1`,
+      [eventId],
+    );
+    const originalPublicEvent = await request(app).get(`/events/${eventId}`).expect(200);
+    const expectEventUnchanged = async () => {
+      const current = await pool.query(
+        `SELECT name, starts_at::text AS starts_at, venue, capacity, price_cents, status
+         FROM events WHERE id = $1`,
+        [eventId],
+      );
+      expect(current.rows).toEqual(originalEvent.rows);
+      const currentPublicEvent = await request(app).get(`/events/${eventId}`).expect(200);
+      expect(currentPublicEvent.text).toBe(originalPublicEvent.text);
+    };
 
     const form = {
       _csrf: token,
@@ -112,11 +130,7 @@ describe('F06 organizer event editing', () => {
       price: '150.00',
     };
     await organizer.post(`/organizer/events/${eventId}/edit`).type('form').send(form).expect(409);
-    const unchanged = await pool.query<{ name: string; capacity: number; price_cents: number }>(
-      'SELECT name, capacity, price_cents FROM events WHERE id = $1',
-      [eventId],
-    );
-    expect(unchanged.rows).toEqual([{ name: expect.stringMatching(/^F06-edit-/), capacity: 4, price_cents: 10_000 }]);
+    await expectEventUnchanged();
 
     for (const invalid of [
       { ...form, startsAt: new Date(Date.now() - 1_000).toISOString(), capacity: '4' },
@@ -126,6 +140,7 @@ describe('F06 organizer event editing', () => {
       { ...form, capacity: '4', price: '-1.00' },
     ]) {
       await organizer.post(`/organizer/events/${eventId}/edit`).type('form').send(invalid).expect(422);
+      await expectEventUnchanged();
     }
 
     await organizer.post(`/organizer/events/${eventId}/edit`).type('form').send({ ...form, capacity: '6' }).expect(303);

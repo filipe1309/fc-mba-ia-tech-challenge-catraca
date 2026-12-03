@@ -94,7 +94,19 @@ describe('F06 organizer dashboard', () => {
       ticketing,
     );
 
-    const dashboard = await organizerService.getDashboard(organizerId, eventId);
+    const querySpy = vi.spyOn(pool, 'query');
+    let dashboard;
+    try {
+      dashboard = await organizerService.getDashboard(organizerId, eventId);
+      const ownerSnapshotStatementCount = querySpy.mock.calls.filter(([query]) =>
+        typeof query === 'string' &&
+        query.includes('FROM events e LEFT JOIN tickets t') &&
+        query.includes('WHERE e.organizer_id = $1 AND e.id = $2'),
+      ).length;
+      expect(ownerSnapshotStatementCount).toBe(1);
+    } finally {
+      querySpy.mockRestore();
+    }
 
     expect(getSnapshot).toHaveBeenCalledTimes(1);
     expect(getSnapshot).toHaveBeenCalledWith(organizerId, eventId);
@@ -170,12 +182,13 @@ describe('F06 organizer dashboard', () => {
       status: string;
       price_paid_cents: number;
       checked_in: boolean;
+      checked_in_at: Date | null;
     }>(
-      'SELECT id, channel, status, price_paid_cents, checked_in FROM tickets WHERE id = ANY($1::uuid[]) ORDER BY id',
+      'SELECT id, channel, status, price_paid_cents, checked_in, checked_in_at FROM tickets WHERE id = ANY($1::uuid[]) ORDER BY id',
       [[storefront.ticketId, partner.ticketId, pending.ticketId, declined.ticketId]],
     );
     expect(ticketRows.rows).toHaveLength(4);
-    expect(ticketRows.rows.some((ticket) => ticket.id === storefront.ticketId && ticket.channel === 'storefront' && ticket.status === 'confirmed' && ticket.price_paid_cents === 10_000 && ticket.checked_in)).toBe(true);
+    expect(ticketRows.rows.some((ticket) => ticket.id === storefront.ticketId && ticket.channel === 'storefront' && ticket.status === 'confirmed' && ticket.price_paid_cents === 10_000 && ticket.checked_in && ticket.checked_in_at instanceof Date)).toBe(true);
     expect(ticketRows.rows.some((ticket) => ticket.id === partner.ticketId && ticket.channel === 'partner' && ticket.status === 'confirmed' && ticket.price_paid_cents === 15_000)).toBe(true);
     expect(ticketRows.rows.some((ticket) => ticket.id === pending.ticketId && ticket.status === 'pending')).toBe(true);
     expect(ticketRows.rows.some((ticket) => ticket.id === declined.ticketId && ticket.status === 'declined')).toBe(true);
@@ -188,6 +201,14 @@ describe('F06 organizer dashboard', () => {
     });
     await worker.processDueJobs(cancelledEventId);
     await ticketing.checkInTicket({ eventId: cancelledEventId, code: cancelledConfirmed.code });
+    const cancelledConfirmedUnused = await ticketing.purchaseTicket({
+      eventId: cancelledEventId,
+      channel: 'storefront',
+      participantUserId: participantId,
+      buyerEmail: `f06-cancelled-confirmed-unused-${Date.now()}@example.test`,
+      cardNumber: '4111111111110001',
+    });
+    await worker.processDueJobs(cancelledEventId);
     const cancelledPending = await ticketing.purchaseTicket({
       eventId: cancelledEventId,
       channel: 'storefront',
@@ -206,8 +227,19 @@ describe('F06 organizer dashboard', () => {
     expect(cancelledDashboard.text).toContain('<dt>Check-ins</dt><dd>0</dd>');
     expect(cancelledDashboard.text).toContain('<dt>Vagas disponíveis</dt><dd>0</dd>');
     expect(cancelledDashboard.text).toMatch(/<dt>Receita<\/dt><dd>R\$\s*0,00<\/dd>/);
-    expect(cancelledDashboard.text).toContain('<dt>Estornados</dt><dd>1</dd>');
+    expect(cancelledDashboard.text).toContain('<dt>Estornados</dt><dd>2</dd>');
     expect((await ticketing.getTicket(cancelledConfirmed.ticketId)).checkedIn).toBe(true);
+    expect((await ticketing.getTicket(cancelledConfirmed.ticketId)).status).toBe('refunded');
+    expect((await ticketing.getTicket(cancelledConfirmedUnused.ticketId)).status).toBe('refunded');
+    expect((await ticketing.getTicket(cancelledConfirmedUnused.ticketId)).checkedIn).toBe(false);
     expect((await ticketing.getTicket(cancelledPending.ticketId)).status).toBe('cancelled');
+    const cancelledStateCounts = await pool.query<{ refunded: number; cancelled: number; checked_in_history: number }>(
+      `SELECT count(*) FILTER (WHERE status = 'refunded')::int AS refunded,
+              count(*) FILTER (WHERE status = 'cancelled')::int AS cancelled,
+              count(*) FILTER (WHERE status = 'refunded' AND checked_in = true AND checked_in_at IS NOT NULL)::int AS checked_in_history
+       FROM tickets WHERE event_id = $1`,
+      [cancelledEventId],
+    );
+    expect(cancelledStateCounts.rows).toEqual([{ refunded: 2, cancelled: 1, checked_in_history: 1 }]);
   });
 });

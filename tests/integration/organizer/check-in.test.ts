@@ -1,5 +1,6 @@
 import express from 'express';
 import request from 'supertest';
+import type { PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
@@ -13,6 +14,7 @@ import { createOrganizerRouter } from '../../../src/modules/organizer/organizer.
 import { PaymentWorker } from '../../../src/modules/ticketing/application/payment-worker.js';
 import { TicketingService } from '../../../src/modules/ticketing/application/ticketing-service.js';
 import { TicketingRepository } from '../../../src/modules/ticketing/infrastructure/ticketing-repository.js';
+import type { TicketingRepositoryPort } from '../../../src/modules/ticketing/infrastructure/ticketing-repository.js';
 
 let organizerId: string;
 let participantId: string;
@@ -82,6 +84,49 @@ afterAll(async () => {
 });
 
 describe('F06 organizer check-in', () => {
+  it('returns not-confirmed before already-used for the synthetic combined state', async () => {
+    let checkInWriteAttempted = false;
+    const repository = {
+      transaction: async (work: (client: PoolClient) => Promise<unknown>) => work({} as PoolClient),
+      findEventForUpdate: async () => ({
+        id: eventId,
+        organizerId,
+        name: 'F06 synthetic precedence',
+        startsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+        venue: 'Check-in Hall',
+        capacity: 8,
+        priceCents: 10_000,
+        status: 'published' as const,
+      }),
+      findTicketByCodeForUpdate: async () => ({
+        id: '00000000-0000-4000-8000-000000000001',
+        eventId,
+        participantUserId: null,
+        buyerEmail: 'synthetic@example.test',
+        channel: 'partner' as const,
+        code: 'F06-SYNTHETIC-USED-PENDING',
+        status: 'pending' as const,
+        checkedIn: true,
+        pricePaidCents: 10_000,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        checkedInAt: new Date().toISOString(),
+      }),
+      checkInTicket: async () => {
+        checkInWriteAttempted = true;
+        return false;
+      },
+    } as unknown as TicketingRepositoryPort;
+
+    const result = await new TicketingService(repository).checkInTicket({
+      eventId,
+      code: 'F06-SYNTHETIC-USED-PENDING',
+    });
+
+    expect(result).toEqual({ result: 'Ingresso não confirmado' });
+    expect(checkInWriteAttempted).toBe(false);
+  });
+
   it('displays the exact F03 result precedence and releases a ticket only once under concurrency', async () => {
     const repository = new TicketingRepository(pool);
     const ticketing = new TicketingService(repository, {
@@ -142,6 +187,11 @@ describe('F06 organizer check-in', () => {
 
     await organizer.post(`/organizer/events/${eventId}/cancel`).type('form').send({ _csrf: token }).expect(303);
     await expectResult('F06-UNKNOWN-TICKET-CODE', 'Ingresso inválido para este evento');
+    await expectResult(other.code, 'Ingresso inválido para este evento');
     await expectResult(confirmed.code, 'Evento cancelado');
+    await expectResult(pending.code, 'Evento cancelado');
+    await expectResult(declined.code, 'Evento cancelado');
+    expect((await ticketing.getTicket(pending.ticketId)).status).toBe('cancelled');
+    expect((await ticketing.getTicket(declined.ticketId)).status).toBe('declined');
   });
 });
