@@ -10,7 +10,7 @@
     "build": "tsc",
     "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.mjs\" eslint.config.mjs --max-warnings=0",
     "typecheck": "tsc --noEmit",
-    "test:container": "npm run build && vitest run tests --exclude '**/dist/**'",
+    "test:container": "npm run build && vitest run tests --exclude '**/dist/**' --no-file-parallelism",
     "gates:container": "npm run lint && npm run typecheck && npm run test:container",
     "test:unit": "node scripts/test-suite.mjs unit",
     "test:integration": "node scripts/test-suite.mjs integration",
