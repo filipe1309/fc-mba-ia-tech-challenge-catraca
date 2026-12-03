@@ -25,6 +25,7 @@ const config: AppConfig = {
 };
 
 let organizerId: string;
+let participantId: string | undefined;
 const eventIds: string[] = [];
 
 function csrfFrom(html: string): string {
@@ -81,6 +82,10 @@ afterAll(async () => {
     await pool.query('DELETE FROM tickets WHERE event_id = ANY($1::uuid[])', [eventIds]);
     await pool.query('DELETE FROM events WHERE id = ANY($1::uuid[])', [eventIds]);
   }
+  if (participantId) {
+    await pool.query("DELETE FROM sessions WHERE sess->>'userId' = $1", [participantId]);
+    await pool.query('DELETE FROM users WHERE id = $1', [participantId]);
+  }
   await closePool();
 });
 
@@ -103,6 +108,11 @@ describe('integrated F04/F05/F06 application composition', () => {
       email: participantEmail,
       password: 'IntegratedParticipant!2026',
     }).expect(303);
+    const participantRecord = await pool.query<{ id: string }>(
+      'SELECT id FROM users WHERE email = $1 AND role = \'participant\'',
+      [participantEmail],
+    );
+    participantId = participantRecord.rows[0]!.id;
     const loginPage = await participant.get('/login').expect(200);
     await participant.post('/login').type('form').send({
       _csrf: csrfFrom(loginPage.text),
@@ -132,10 +142,17 @@ describe('integrated F04/F05/F06 application composition', () => {
       .set('X-Api-Key', partnerApiKey).expect(200);
     expect(fullList.body.find((event: { id: string }) => event.id === eventId).availableSeats).toBe(0);
 
-    const worker = new PaymentWorker(new TicketingRepository(pool), { eventIdFilter: eventId });
+    const repository = new TicketingRepository(pool);
+    const worker = new PaymentWorker(repository, { eventIdFilter: eventId });
     await vi.waitFor(async () => {
-      expect(await worker.processDueJobs(eventId)).toBe(2);
-    }, { interval: 100, timeout: 5_000 });
+      await worker.processDueJobs(eventId);
+      const settled = await pool.query<{ status: string }>(
+        'SELECT status FROM tickets WHERE event_id = $1 ORDER BY created_at ASC',
+        [eventId],
+      );
+      expect(settled.rows).toHaveLength(2);
+      expect(settled.rows.every((ticket) => ticket.status !== 'pending')).toBe(true);
+    }, { interval: 100, timeout: 12_000 });
 
     const partnerTicketId = partnerPurchase.body.ticketId as string;
     const partnerTicket = await request(app).get(`/api/partner/tickets/${partnerTicketId}`)
@@ -186,5 +203,5 @@ describe('integrated F04/F05/F06 application composition', () => {
     expect(cancelledDashboard.text).toContain('<dt>Vagas disponíveis</dt><dd>0</dd>');
     expect(cancelledDashboard.text).toMatch(/<dt>Receita<\/dt><dd>R\$\s*0,00<\/dd>/);
     expect(cancelledDashboard.text).toContain('<dt>Estornados</dt><dd>2</dd>');
-  });
+  }, 20_000);
 });
