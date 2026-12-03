@@ -4,6 +4,7 @@ import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
 import { seedDemoUsers } from '../../../src/db/seed.js';
 import { PaymentWorker } from '../../../src/modules/ticketing/application/payment-worker.js';
+import { TicketingService } from '../../../src/modules/ticketing/application/ticketing-service.js';
 import { TicketingRepository } from '../../../src/modules/ticketing/infrastructure/ticketing-repository.js';
 import {
   cancelPartnerEvent,
@@ -70,6 +71,8 @@ describe('F05 partner purchase cancellation through F03', () => {
     await candidateSelected;
 
     await cancelPartnerEvent(event.id, event.organizerId);
+    await expect(new TicketingService(new TicketingRepository(pool)).getEventSalesSummary(event.id))
+      .resolves.toMatchObject({ availableSeats: 0 });
     resumeWorker();
     await lateProcessing;
 

@@ -27,9 +27,11 @@ afterAll(async () => {
 describe('GET /api/partner/events contract', () => {
   it('lists only published non-cancelled events from every organizer, including past events', async () => {
     const now = Date.now();
+    const listedName = 'F05 exact listing values';
+    const listedStartsAt = new Date(now - 86_400_000).toISOString();
     const draft = await createPartnerEvent({ capacity: 4 });
     const published = await createPartnerEvent(
-      { capacity: 2, startsAt: new Date(now - 86_400_000).toISOString() },
+      { name: listedName, capacity: 2, priceCents: 7_345, startsAt: listedStartsAt },
       'organizador-a@catraca.local',
       () => new Date(now - 172_800_000),
     );
@@ -48,7 +50,7 @@ describe('GET /api/partner/events contract', () => {
       .expect(200);
 
     expect(response.body).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: published.id, availableSeats: 2 }),
+      { id: published.id, name: listedName, startsAt: listedStartsAt, priceCents: 7_345, availableSeats: 2 },
       expect.objectContaining({ id: otherOrganizer.id, availableSeats: 3 }),
     ]));
     expect(response.body.some((event: { id: string }) => event.id === draft.id)).toBe(false);
@@ -60,5 +62,30 @@ describe('GET /api/partner/events contract', () => {
     expect(response.body.findIndex((event: { id: string }) => event.id === published.id)).toBeLessThan(
       response.body.findIndex((event: { id: string }) => event.id === otherOrganizer.id),
     );
+  });
+
+  it('keeps a sold-out published event listed with exactly zero available seats', async () => {
+    const event = await createPartnerEvent({ capacity: 1 });
+    eventIds.push(event.id);
+    await publishPartnerEvent(event.id, event.organizerId);
+    await request(createPartnerApiApp())
+      .post(`/api/partner/events/${event.id}/purchases`)
+      .set('X-Api-Key', partnerApiKey)
+      .send({ buyerEmail: 'sold-out-listing@example.test', cardNumber: '4000000000000003' })
+      .expect(202);
+
+    const response = await request(createPartnerApiApp())
+      .get('/api/partner/events')
+      .set('X-Api-Key', partnerApiKey)
+      .expect(200);
+    const listed = response.body.find((item: { id: string }) => item.id === event.id);
+
+    expect(listed).toEqual({
+      id: event.id,
+      name: expect.any(String),
+      startsAt: expect.stringMatching(/Z$/),
+      priceCents: 2_500,
+      availableSeats: 0,
+    });
   });
 });

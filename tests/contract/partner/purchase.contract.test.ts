@@ -50,6 +50,7 @@ describe('POST /api/partner/events/:eventId/purchases contract', () => {
     expect(invalidCard.body).toEqual({ error: 'invalid_request' });
     for (const invalidBody of [
       { cardNumber: payload.cardNumber },
+      { buyerEmail: payload.buyerEmail },
       { ...payload, cardNumber: '40000000000000003' },
       { ...payload, cardNumber: '400000000000000x' },
       { ...payload, buyerEmail: 5 },
@@ -64,12 +65,30 @@ describe('POST /api/partner/events/:eventId/purchases contract', () => {
       .send(JSON.stringify(payload))
       .expect(422);
     expect(wrongContentType.body).toEqual({ error: 'invalid_request' });
+    const emptyBody = await request(app)
+      .post(`/api/partner/events/${event.id}/purchases`)
+      .set('X-Api-Key', partnerApiKey)
+      .set('Content-Type', 'application/json')
+      .send('')
+      .expect(422);
+    expect(emptyBody.body).toEqual({ error: 'invalid_request' });
+    const absentContentType = await request(app)
+      .post(`/api/partner/events/${event.id}/purchases`)
+      .set('X-Api-Key', partnerApiKey)
+      .send(JSON.stringify(payload))
+      .unset('Content-Type')
+      .expect(422);
+    expect(absentContentType.body).toEqual({ error: 'invalid_request' });
 
     const unavailable = await purchase('00000000-0000-4000-8000-000000000001', payload).expect(404);
     expect(unavailable.body).toEqual({ error: 'event_not_available' });
     for (const eventId of [draft.id, cancelled.id]) {
       const unavailableState = await purchase(eventId, payload).expect(404);
       expect(unavailableState.body).toEqual({ error: 'event_not_available' });
+    }
+    for (const eventId of ['00000000-0000-4000-8000-000000000001', draft.id, cancelled.id]) {
+      const invalidBeforeUnavailable = await purchase(eventId, { ...payload, cardNumber: 'invalid' }).expect(422);
+      expect(invalidBeforeUnavailable.body).toEqual({ error: 'invalid_request' });
     }
 
     const accepted = await purchase(event.id, payload).expect(202);

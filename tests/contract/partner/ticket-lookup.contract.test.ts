@@ -66,6 +66,14 @@ describe('GET /api/partner/tickets/:ticketId contract', () => {
       [partnerPurchase.body.ticketId],
     );
     expect(partnerTicket.rows).toEqual([{ participant_user_id: null }]);
+
+    const participantTickets = await pool.query<{ id: string }>(
+      'SELECT id FROM tickets WHERE participant_user_id = $1 ORDER BY id',
+      [participant.rows[0]!.id],
+    );
+    const participantTicketIds = participantTickets.rows.map((ticket) => ticket.id);
+    expect(participantTicketIds).toContain(storefrontPurchase.ticketId);
+    expect(participantTicketIds).not.toContain(partnerPurchase.body.ticketId);
   });
 
   it('returns the identical not-found contract for malformed and unknown ticket identifiers', async () => {
