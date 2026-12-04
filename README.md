@@ -1,6 +1,6 @@
 # Catraca — MVP de venda de ingressos
 
-> **Estado em 2026-12-04:** a integração candidata F01–F06 está disponível para avaliação independente. A aceitação de produto cobre os passos 2–16; os passos 1, 17 e 18, as avaliações independentes e a conclusão global do desafio continuam pendentes. Não trate features como aprovadas sem evidência independente.
+> **Estado em 2026-12-04:** F01–F06 implementadas e mergeadas, com avaliações independentes integrais aprovadas. A automação cobre o fluxo de produto 2–16; clone limpo, lifecycle e evidências históricas foram verificados separadamente. A integração desta atualização documental e seus gates finais na `main` são registrados na [auditoria de entrega](docs/delivery-audit-2026-12-04.md).
 
 ## Como rodar
 
@@ -43,8 +43,9 @@ Chave de parceiro: `catraca-local-partner-key`. São valores locais demonstrativ
 - F04: [spec](docs/features/F04-storefront/spec.md), [plano](docs/features/F04-storefront/plan.md), [contrato](docs/features/F04-storefront/contract.md)
 - F05: [spec](docs/features/F05-partner-api/spec.md), [plano](docs/features/F05-partner-api/plan.md), [contrato](docs/features/F05-partner-api/contract.md)
 - F06: [spec](docs/features/F06-organizer-operations/spec.md), [plano](docs/features/F06-organizer-operations/plan.md), [contrato](docs/features/F06-organizer-operations/contract.md)
-- Avaliações: existe o relatório de prontidão do provedor F03 em [reports/2026-11-29-provider-readiness.md](docs/features/F03-ticketing/reports/2026-11-29-provider-readiness.md); ele aprova apenas aquele checkpoint, não o aceite cross-feature. As avaliações independentes finais continuam pendentes.
-- PRs: histórico conhecido listado na seção [Pull requests](#pull-requests); a auditoria ainda precisa determinar quais comprovam a wave paralela e validar seus seis pares de commits.
+- Avaliações finais: [F01](docs/features/F01-foundation/evaluations/2026-12-04-integrated-d60a1f9.md), [F02](docs/features/F02-events/evaluations/2026-12-04-integrated-d60a1f9.md), [F03](docs/features/F03-ticketing/evaluations/2026-12-04-integrated-d60a1f9.md), [F04](docs/features/F04-storefront/evaluations/2026-12-04-integrated-d60a1f9.md), [F05](docs/features/F05-partner-api/evaluations/2026-12-04-final-c7992d9.md), [F06](docs/features/F06-organizer-operations/evaluations/2026-12-04-integrated-d60a1f9.md).
+- Evidências: [avaliação integrada](docs/evidence/2026-12-04-independent/method.md), [reavaliação F05](docs/evidence/2026-12-04-f05-final/execution.md) e [auditoria do desafio e paralelismo](docs/delivery-audit-2026-12-04.md). Relatórios antigos, inclusive o bloqueio inicial de C-14/F05, foram preservados sem alteração.
+- PRs da wave paralela: [F04 #7](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/7), [F05 #8](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/8), [F06 #9](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/9), todos mergeados. Os seis pares first/last constam na auditoria.
 
 ## Decisões
 
@@ -56,4 +57,4 @@ Chave de parceiro: `catraca-local-partner-key`. São valores locais demonstrativ
 
 ## Pull requests
 
-PRs já integrados: [#6](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/6), [#7](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/7), [#8](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/8), [#9](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/9) e [#10](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/10). O PR [#11](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/11) foi encerrado como redundante. A auditoria do passo 18 ainda precisa confirmar quais PRs contam para a wave paralela e verificar os seis pares first-commit/last-commit; esses links, por si só, não provam paralelismo.
+Implementações: [F01 #1](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/1), [F02 #4](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/4), [F03 #5](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/5), [F04 #7](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/7), [F05 #8](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/8), [F06 #9](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/9). Complementos: [F03 #6](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/6) e [snapshot #10](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/10). O PR [#11](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/11) foi encerrado como redundante; não é usado como evidência de entrega.

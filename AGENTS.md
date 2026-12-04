@@ -8,7 +8,7 @@
 - Estado verificável: [docs/project-state.json](docs/project-state.json).
 - ADRs: [docs/adr/001-concurrency.md](docs/adr/001-concurrency.md), [docs/adr/002-payment-jobs.md](docs/adr/002-payment-jobs.md).
 - Cada feature terá spec, plano, contrato e relatórios em `docs/features/Fxx-*/`.
-- Baseline documental inicial em `d57cadd`; a integração atual contém implementações candidatas F01–F06, ainda sem aprovação independente integral. `docs/project-state.json` continua sendo a fonte de estado até sua reconciliação com evidências verificadas. Não declarar feature concluída sem implementação, contrato aprovado por avaliador independente e merge.
+- Baseline documental inicial em `d57cadd`; F01–F06 estão implementadas e mergeadas, com relatórios independentes integrais apontados em `docs/project-state.json`. Auditoria e prova histórica: [docs/delivery-audit-2026-12-04.md](docs/delivery-audit-2026-12-04.md). Não declarar feature concluída sem implementação, contrato aprovado por avaliador independente e merge; não confundir aprovação funcional com integração final da entrega.
 
 ## Comandos do produto (alvo do harness)
 
