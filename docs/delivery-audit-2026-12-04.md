@@ -6,7 +6,7 @@ Auditoria coordenadora em 2026-12-04, GitHub Copilot / GPT-6.1 Sol (identidade d
 
 Foram incorporados o runner de aceitação existente, correções nas assertions e relatórios de avaliadores novos em contexto separado. Não houve alteração de DESAFIO.md ou de comportamento do produto. Avaliações antigas e a reprovação/bloqueio de F05 foram preservados. Os relatórios atestam os SHAs indicados, não todos os commits futuros.
 
-**Resultado do candidato:** contratos funcionais aprovados nas seis features; 154 testes em 40 arquivos; lifecycle em clone de rede limpo aprovado; seis comparações históricas de paralelismo aprovadas. **Integração/gates finais na main:** pendentes nesta versão do registro; preencher somente depois da execução real.
+**Veredito de entrega:** requisitos funcionais, documentais e de integração verificados, com as ressalvas de ferramenta/proveniência abaixo. Contratos funcionais aprovados nas seis features; 154 testes em 40 arquivos; lifecycle em clone de rede limpo aprovado; seis comparações históricas de paralelismo aprovadas. **Integração/gates na main:** aprovados em `18b0c6ea339f5bd4306f220d1163e4c73ef8ac2d`, após merge do [PR #12](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/12). Este registro final altera somente documentação, não o código avaliado.
 
 ## Matriz dos requisitos
 
@@ -28,7 +28,16 @@ Foram incorporados o runner de aceitação existente, correções nas assertions
 - O avaliador registrou C-14/F05 BLOCKED por faltar o avanço do mesmo relógio entre criação/publicação e listagem. A correção adicionou esse procedimento exato; não alterou contrato nem produto.
 - Gates em `c7992d93fd85c962c2da4ca3ea280e3a175b0f94`: 40 arquivos / 154 testes. Outro avaliador repetiu gates e concorrência isolada; relatório F05 mais recente com **42/42 PASS**, CF07/08/09 aprovados.
 - Clone HTTPS novo da branch publicada `fix/challenge-delivery`, SHA `05eac8587430adf8724bae0910f079da2deb9b78`, em pasta vazia, 2026-12-04T14:59:29Z–15:00:33Z. `CATRACA_HTTP_PORT=3197 npm run up`, GET `/health` com `{"status":"ok"}`, `npm run seed` duas vezes, `npm run down`, conexão recusada; repetir up/health/down. Resultado zero; `docker ps -aq --filter label=com.docker.compose.project=catraca-f01-6b836fd3b9` vazio. Sem instalação de dependências no host; cache de imagens Docker reutilizado, banco/volume próprios novos. Log bruto local não versionado: `/tmp/catraca-clean-lifecycle.log`; este parágrafo é resumo, não transcrição integral.
+- Repetição do clone com o **Node LTS 24.11.1 / npm 11.6.2** já instalado no host, 2026-12-04T15:10:29Z–15:15:34Z: gates com 40 arquivos / 154 testes, duração 230,30 s, e ciclo up/health/seed/down/up/health/down aprovado; porta fechada e zero containers do projeto. Log local `/tmp/catraca-clean-lts.log`. Nenhuma instalação de runtime ou dependência foi necessária.
 - Relatórios antigos: `git log --format='%H %aI' -- <relatorio>` mostrou exatamente um commit para cada um dos quatro relatórios existentes na base. Relatórios novos são adicionados em commits próprios, nunca sobrescritos; conferir novamente após merge.
+
+## Verificação final na main
+
+- SHA: `18b0c6ea339f5bd4306f220d1163e4c73ef8ac2d`, PR #12 mergeado em 2026-12-04T15:10:20Z. [CI da main](https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/actions/runs/47361846809): success.
+- `npm run gates`, host Node LTS 24.11.1, 2026-12-04T15:15:36Z–15:19:46Z: lint/tipos/build aprovados, **40 arquivos / 154 testes**, duração Vitest 228,89 s, saída zero, Compose de teste removido. Log local `/tmp/catraca-main-final-gates.log`.
+- Clone HTTPS previamente criado foi atualizado/destacado exatamente no SHA da main, sem alterações locais. Com Node LTS 24.11.1, 2026-12-04T15:18:48Z–15:21:30Z: up + health, `npm run verify:acceptance` (**1 fluxo completo aprovado**, 98,32 s, worker/gateway padrão), down, up + health, down. Porta 3197 indisponível e zero containers do projeto ao final; saída zero. Log local `/tmp/catraca-clone-main.log`. Esta repetição complementa o bootstrap desde pasta vazia e a seed idempotente já observados antes.
+- Após merge, todos os **11 relatórios** (históricos e novos, incluindo bloqueio F05 preservado) apareceram em exatamente um commit cada em `git log --format=%H -- <arquivo>`. Os seis pares de `implementationCommit`/`evaluatedCommit` do estado existem e são ancestrais da main; todos os caminhos de contrato/spec/plano/relatório mais recente existem.
+- O repositório continua público e não havia PR de implementação pendente. Arquivos locais não rastreados do usuário foram preservados; somente containers/projetos próprios de verificação foram derrubados.
 
 ## Paralelismo da Wave 4
 
@@ -53,7 +62,7 @@ Os seis commits extremos têm diff real: validação cartão/vitrine, router par
 
 ## Limites e ressalvas
 
-- O host desta auditoria usa Node 25.4.0, não LTS; aplicação e testes executam em containers Node 24/Playwright/PostgreSQL 17. O harness utiliza APIs disponíveis em Node 22+, mas esta execução isolada não certifica todos os hosts/versões LTS.
+- As primeiras execuções usaram Node 25.4.0 no host; a verificação posterior repetiu gates e lifecycle com **Node LTS 24.11.1**, fechando esse desvio de ambiente. Aplicação/testes usam containers Node 24/Playwright/PostgreSQL 17. Não se certifica toda versão de host existente.
 - Os relatórios declaram ferramenta/modelo disponíveis na configuração da sessão e registram a ausência de telemetria independente do backend. Não há atribuição inventada a outro produto ou modelo histórico.
 - O healthcheck do worker observa existência do processo, não um heartbeat de progresso. O processamento efetivo foi comprovado pelos testes e sondas, não somente pelo healthcheck.
 - O fluxo 2–16 automatizado usa HTTP real, PostgreSQL e worker, e é complementado por testes Chromium; não se apresenta como gravação manual integral de todos os passos no navegador.
