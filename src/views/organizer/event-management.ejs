@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title><%= event.name %> · Event management</title>
+</head>
+<body>
+  <main>
+    <h1><%= event.name %></h1>
+    <p>Status: <%= event.status %></p>
+
+    <% if (formError) { %><p role="alert"><%= formError %></p><% } %>
+    <% if (checkInResult) { %><p role="status"><%= checkInResult %></p><% } %>
+
+    <% if (event.status !== 'cancelled') { %>
+      <section aria-labelledby="edit-event-heading">
+        <h2 id="edit-event-heading">Edit event</h2>
+        <form method="post" action="/organizer/events/<%= event.id %>/edit">
+          <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+          <label for="name">Name</label>
+          <input id="name" name="name" maxlength="120" required value="<%= event.name %>">
+          <label for="startsAt">Start date and time (ISO-8601 with offset)</label>
+          <input id="startsAt" name="startsAt" required value="<%= event.startsAt %>">
+          <label for="venue">Venue</label>
+          <input id="venue" name="venue" maxlength="200" required value="<%= event.venue %>">
+          <label for="capacity">Capacity</label>
+          <input id="capacity" name="capacity" type="number" min="1" step="1" required value="<%= event.capacity %>">
+          <label for="price">Price in reais</label>
+          <input id="price" name="price" inputmode="decimal" required value="<%= (event.priceCents / 100).toFixed(2) %>">
+          <button type="submit">Save changes</button>
+        </form>
+      </section>
+    <% } %>
+
+    <% if (event.status === 'draft') { %>
+      <form method="post" action="/organizer/events/<%= event.id %>/publish">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button type="submit">Publish event</button>
+      </form>
+    <% } %>
+
+    <% if (event.status === 'published') { %>
+      <form method="post" action="/organizer/events/<%= event.id %>/cancel">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <button type="submit">Cancel event</button>
+      </form>
+    <% } %>
+
+    <section aria-labelledby="check-in-heading">
+      <h2 id="check-in-heading">Check in ticket</h2>
+      <form method="post" action="/organizer/events/<%= event.id %>/check-in">
+        <input type="hidden" name="_csrf" value="<%= csrfToken %>">
+        <label for="code">Ticket code</label>
+        <input id="code" name="code" autocomplete="off" required>
+        <button type="submit">Check in</button>
+      </form>
+    </section>
+
+    <section aria-labelledby="dashboard-heading">
+      <h2 id="dashboard-heading">Dashboard</h2>
+      <dl>
+        <dt>Confirmados</dt><dd><%= summary.confirmed %></dd>
+        <dt>Pendentes</dt><dd><%= summary.pending %></dd>
+        <dt>Check-ins</dt><dd><%= summary.checkIns %></dd>
+        <dt>Vagas disponíveis</dt><dd><%= summary.availableSeats %></dd>
+        <dt>Receita</dt><dd><%= revenue %></dd>
+        <dt>Estornados</dt><dd><%= summary.refunded %></dd>
+      </dl>
+    </section>
+  </main>
+</body>
+</html>

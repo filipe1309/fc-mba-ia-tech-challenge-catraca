@@ -1,6 +1,6 @@
 # F06 — Operação do organizador: especificação
 
-**Estado:** especificação planejada; a implementação e seus testes ainda não foram executados.
+**Estado:** especificação normativa da candidata F06; implementação e testes automatizados parciais existem, mas a avaliação independente integral e a conclusão continuam pendentes.
 **Fontes normativas:** `DESAFIO.md` (R01–R13) e `docs/PRD.md` (F06-AC01–06, CF10–12).
 **Dependências:** F01 — Fundação e acesso; F02 — Criação e publicação de eventos; F03 — Núcleo transacional.
 
@@ -66,7 +66,7 @@ A consulta inicial de código e evento determina a precedência: um código inv�
 
 ## 7. Painel de snapshot único — F06-AC05 / F06-AC06 / CF12
 
-O painel consulta ingressos de todos os canais, sem filtrar por comprador ou canal. Obter todas as contagens, receita, ocupação e estado de cancelamento em uma única instrução SQL agregada executada em `READ COMMITTED`; assim, todos os valores da resposta usam o mesmo snapshot de statement. Não é necessário bloquear a linha do evento para uma leitura: o lock é requerido nas mutações, e o painel jamais combina consultas com snapshots diferentes.
+O painel consulta ingressos de todos os canais, sem filtrar por comprador ou canal. Usar `getOwnedEventSalesSnapshot(organizerId, eventId)` de F03 para obter os campos do evento e todas as contagens, receita, ocupação e estado de cancelamento em uma única instrução SQL agregada executada em `READ COMMITTED`; assim, todos os valores da resposta usam o mesmo snapshot de statement e a propriedade é filtrada na mesma leitura. Não é necessário bloquear a linha do evento para uma leitura: o lock é requerido nas mutações, e o painel jamais combina consultas com snapshots diferentes. A leitura retorna `null` para evento alheio ou inexistente.
 
 | Métrica apresentada | Cálculo para evento ativo |
 | --- | --- |
