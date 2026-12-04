@@ -286,7 +286,7 @@ async function assertDashboard(
     'Vagas disponíveis': String(expected.seats),
     Estornados: String(expected.refunded),
   });
-  expect(metrics['Receita']).toContain(expected.revenue);
+  expect(metrics['Receita']?.replace(/(?:&nbsp;|&#160;|\s)/g, '')).toBe(`R$${expected.revenue}`);
 }
 
 async function closeServer(target: Server): Promise<void> {
@@ -791,7 +791,9 @@ describe('full product acceptance flow', () => {
       const serializedJob = JSON.stringify(job);
       for (const cardNumber of [quickApprovedCard, slowApprovedCard, slowDeclinedCard]) {
         expect(serializedJob).not.toContain(cardNumber);
-        expect(serializedJob).not.toContain(cardNumber.slice(-4));
+        // UUIDs are generated independently of the card and can contain its last four digits.
+        const withoutIds = serializedJob.replace(/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b/gi, '<uuid>');
+        expect(withoutIds).not.toContain(cardNumber.slice(-4));
       }
     }
     for (const cardNumber of [quickApprovedCard, slowApprovedCard, slowDeclinedCard]) {

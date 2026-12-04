@@ -4,7 +4,7 @@
 
 ## Como rodar
 
-O harness de F01 requer Docker, Git e Node.js LTS no host. Os comandos implementados são:
+Requer Docker com Compose, Git e Node.js LTS (22 ou superior) no host. Não é necessário instalar dependências npm no host: o build e os testes rodam em containers. Em um clone limpo, os comandos são:
 
 - Subir banco, aplicação web e worker com `npm run up` (preserva os dados existentes).
 - Derrubar os serviços do projeto com `npm run down` (preserva volumes de dados).
@@ -14,7 +14,9 @@ O harness de F01 requer Docker, Git e Node.js LTS no host. Os comandos implement
 
 ## Endereços
 
-Quando iniciado via `npm run up`: aplicação em `http://localhost:3000`; API base em `http://localhost:3000/api/partner`. Não há servidor iniciado automaticamente.
+Quando iniciado via `npm run up`, use `$WEB = http://localhost:3000` e `$API = http://localhost:3000` no fluxo do desafio. As rotas da API têm o prefixo `/api/partner`; por exemplo, `GET http://localhost:3000/api/partner/events`. Não acrescente esse prefixo à variável `$API`.
+
+Para mudar a porta, informe `CATRACA_HTTP_PORT` ao subir e use o mesmo endereço em `$WEB` e `$API`. Cada checkout recebe um projeto Compose próprio; não execute checkouts diferentes na mesma porta.
 
 ## Credenciais demonstrativas
 
@@ -46,8 +48,8 @@ Chave de parceiro: `catraca-local-partner-key`. São valores locais demonstrativ
 
 ## Decisões
 
-- **Stack planejada:** TypeScript, Express, EJS, PostgreSQL, Zod e worker separado; SSR reduz a integração para o MVP e PostgreSQL permite transações explícitas.
-- **Concorrência (R07):** lock da linha do evento e contagem separada de pendentes + confirmados depois do lock, dentro de `READ COMMITTED`. Detalhes e prova planejada em [ADR 001](docs/adr/001-concurrency.md).
+- **Stack:** TypeScript, Express, EJS, PostgreSQL, Zod e worker separado; SSR reduz a integração para o MVP e PostgreSQL permite transações explícitas.
+- **Concorrência (R07):** lock da linha do evento e contagem separada de pendentes + confirmados depois do lock, dentro de `READ COMMITTED`. Testes PostgreSQL cobrem as duas ordens das corridas e duas rajadas HTTP de 30 compras para lotação 5. Detalhes em [ADR 001](docs/adr/001-concurrency.md).
 - **Pagamento assíncrono:** job durável inserido com ingresso pendente; worker processa fora da transação da compra e revalida estados sob locks. Ver [ADR 002](docs/adr/002-payment-jobs.md).
 - **Avaliação:** avaliador independente, com sessão nova e ambiente isolado, executa o contrato sobre SHA identificável; relatório imutável registra evidências e ferramenta/modelo reais.
 - **Ferramenta:** GitHub Copilot foi confirmada como aceita pelo responsável do desafio para esta execução.
