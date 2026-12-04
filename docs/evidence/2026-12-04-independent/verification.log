@@ -1,0 +1,25 @@
+VERIFICATION_UTC=2026-12-04T13:42:47Z
+Branch: evaluation/delivery-20261204
+Candidate HEAD before evidence commit: d60a1f9dd9776d1bff37c8c9c39ff4f95808877c
+PASS tracked candidate files unchanged outside authorized new evidence/report paths
+PASS node --check docs/evidence/2026-12-04-independent/probe.mjs
+PASS F01-foundation 5 distinct contract item rows
+PASS F02-events 5 distinct contract item rows
+PASS F03-ticketing 36 distinct contract item rows
+PASS F04-storefront 10 distinct contract item rows
+PASS F05-partner-api 42 distinct contract item rows
+PASS F06-organizer-operations 7 distinct contract item rows
+PASS total_contract_rows=105 and local Markdown links resolve
+PASS sanitized_value_scan files=9 at this check (before adding this log)
+PASS git --no-pager diff --check (no tracked modifications at this point)
+PASS no_containers catraca-f01-88f3977151
+PASS no_containers catraca-f01-gates-48224-5072468d
+PASS no_containers catraca-concurrency-tests-50310-84f448ad
+Coordinator checkout remains main...origin/main
+Coordinator HEAD remains 6e632341d4dee684e480f01701c282b9fe553938
+Coordinator pre-existing untracked entries preserved: .playwright-mcp/ .vscode/ pipefail
+
+This structural check does not decide functional verdicts: assertions were reviewed
+manually, then backed by independent execution and the supplemental runtime probes.
+Staged whitespace/scope and final commit identity are verified after this artifact
+is staged; this log does not invent the future commit hash or staged check outcome.
