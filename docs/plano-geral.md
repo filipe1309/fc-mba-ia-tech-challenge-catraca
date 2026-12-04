@@ -1,7 +1,7 @@
 # Plano de entrega do MVP Catraca
 
 **Data:** 2026-11-29.  
-**Estado:** planejamento aprovado para documentação; implementação ainda não iniciada.  
+**Estado no baseline de 2026-11-29:** planejamento aprovado para documentação; naquele momento, implementação ainda não iniciada. Os registros de checkpoint deste documento são históricos; consulte `docs/project-state.json` e a implementação/relatórios existentes para o estado verificável atual.
 **Fonte de requisitos:** [DESAFIO.md](../DESAFIO.md).  
 **Objetivo:** entregar o produto, os artefatos SDD, o harness, os PRs de uma wave realmente paralela e avaliações independentes, com o fluxo completo do avaliador aprovado na `main`.
 
@@ -452,6 +452,6 @@ Excluir deploy, gateway real, e-mail/notificações, mobile, refinamento visual,
 
 A referência de 8–12 horas não é garantia; refinar após o primeiro gate. Paralelismo reduz tempo decorrido, não elimina o esforço agregado. Se houver atraso, reduzir conveniências, nunca R07, R11, contratos ou avaliação independente.
 
-## 12. Próximo checkpoint
+## 12. Próximo checkpoint no baseline de 2026-11-29
 
-Este documento está salvo; não houve implementação, criação de branches, commits, PRs ou execução de testes do produto. O próximo passo é autorizar a produção do PRD e dos conjuntos de spec/plano/contrato com os subagents previstos. Iniciar código somente após aprovação desses artefatos e resolução da conformidade da ferramenta.
+Este era o checkpoint registrado no baseline: o documento estava salvo; não havia implementação, branches, commits, PRs ou testes do produto. O próximo passo previsto então era autorizar o PRD e os conjuntos de spec/plano/contrato com os subagents. Não use esse registro histórico como descrição do estado atual.

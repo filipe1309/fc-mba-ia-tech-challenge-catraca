@@ -8,7 +8,7 @@
 - Estado verificável: [docs/project-state.json](docs/project-state.json).
 - ADRs: [docs/adr/001-concurrency.md](docs/adr/001-concurrency.md), [docs/adr/002-payment-jobs.md](docs/adr/002-payment-jobs.md).
 - Cada feature terá spec, plano, contrato e relatórios em `docs/features/Fxx-*/`.
-- Baseline documental inicial em `d57cadd`; esta branch contém a implementação candidata de F01, ainda sem avaliação independente ou merge. Não declarar feature concluída sem implementação, contrato aprovado por avaliador independente e merge.
+- Baseline documental inicial em `d57cadd`; a integração atual contém implementações candidatas F01–F06, ainda sem aprovação independente integral. `docs/project-state.json` continua sendo a fonte de estado até sua reconciliação com evidências verificadas. Não declarar feature concluída sem implementação, contrato aprovado por avaliador independente e merge.
 
 ## Comandos do produto (alvo do harness)
 
@@ -18,7 +18,7 @@
 - `npm run seed`: seed idempotente.
 - `npm run verify:acceptance`: fluxo integrado no modo de gateway padrão.
 
-**Estado nesta branch:** `up`, `down`, `gates` e `seed` estão implementados para F01; `verify:acceptance` permanece pendente da integração F02–F06. Em `main`, confirme o estado pela implementação efetivamente mergeada.
+**Estado nesta branch:** `up`, `down`, `gates`, `seed` e `verify:acceptance` estão implementados. A aceitação cobre os passos de produto 2–16, mas não prova os passos 1, 17 ou 18 nem substitui avaliações independentes; não declare o desafio concluído por causa de uma execução aprovada. Em `main`, confirme o estado pela implementação efetivamente mergeada.
 
 ## Regras técnicas que não podem ser enfraquecidas
 
