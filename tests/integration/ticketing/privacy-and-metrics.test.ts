@@ -57,10 +57,13 @@ async function createPublishedEvent(): Promise<string> {
 }
 
 function containsPanFragment(serialized: string, pan: string, minimumFragmentLength: number): boolean {
+  if (serialized.includes(pan)) return true;
+  // Generated UUIDs are independent of card input, not evidence of storing its digits.
+  const withoutIds = serialized.replace(/\b[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\b/gi, '<uuid>');
   for (let start = 0; start < pan.length; start += 1) {
     for (let end = start + minimumFragmentLength; end <= pan.length; end += 1) {
       const fragment = pan.slice(start, end);
-      if (new RegExp(`(^|\\D)${fragment}(?=\\D|$)`).test(serialized)) return true;
+      if (new RegExp(`(^|\\D)${fragment}(?=\\D|$)`).test(withoutIds)) return true;
     }
   }
   return false;
@@ -71,6 +74,14 @@ function containsText(serialized: string, value: string): boolean {
 }
 
 describe('F03 privacy and metrics', () => {
+  it('distinguishes independent UUIDs from persisted PAN fragments', () => {
+    const pan = '4761736382740001';
+    const payload = JSON.stringify({ id: 'a0001bcd-1234-4567-89ab-123456789abc' });
+    expect(containsPanFragment(payload, pan, 4)).toBe(false);
+    expect(containsPanFragment(JSON.stringify({ last4: '0001' }), pan, 4)).toBe(true);
+    expect(containsPanFragment(JSON.stringify({ card: pan }), pan, 4)).toBe(true);
+  });
+
   it('records bounded operational metrics without exposing card, identity, code, or event identifiers', async () => {
     const eventId = await createPublishedEvent();
     const metrics = new TicketingMetrics();

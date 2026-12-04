@@ -1,0 +1,208 @@
+Independent evaluator: sanitized relevant output excerpts, not a verbatim build transcript.
+Candidate: d60a1f9dd9776d1bff37c8c9c39ff4f95808877c
+Branch: evaluation/delivery-20261204
+All times UTC, 2026-12-04. Build progress and ANSI escape sequences omitted.
+No credentials, session cookies, buyer identities, ticket codes or submitted card data included.
+
+[G: npm run gates]
+START_UTC=2026-12-04T13:21:14Z
+Host: Darwin arm64; node v25.4.0; npm 11.12.1
+Docker version 20.10.23, build 7155243
+Docker Compose version v2.15.1
+Project: catraca-f01-gates-48224-5072468d
+> eslint "src/**/*.ts" "tests/**/*.ts" "scripts/**/*.mjs" eslint.config.mjs --max-warnings=0
+> tsc --noEmit
+> npm run build && vitest run tests --exclude '**/dist/**' --no-file-parallelism
+RUN v5.1.2 /app
+PASS tests/acceptance/full-flow.test.ts (1 test) 97505ms
+  proves evaluator steps 2–16 through PostgreSQL, production HTTP routes, sessions, and the default worker 97090ms
+PASS tests/integration/ticketing/payment-worker.test.ts (10 tests) 36941ms
+  honors default quick and slow payment windows without settling a slow job early 35072ms
+  rolls back a worker crash before commit and settles the same persisted job after process restart 818ms
+  keeps a committed settlement terminal across worker process restart and redelivery 701ms
+PASS tests/integration/storefront/storefront-routes.test.ts (13 tests) 18479ms
+PASS tests/integration/ticketing/purchase-ticket.test.ts (12 tests) 434ms
+PASS tests/integration/ticketing/event-mutations.test.ts (8 tests) 726ms
+PASS tests/concurrency/ticketing/race-permutations.test.ts (11 tests) 674ms
+PASS tests/integration/organizer/access.test.ts (7 tests) 1037ms
+PASS tests/e2e/organizer/operations.spec.ts (1 test) 5484ms
+PASS tests/integration/organizer/dashboard.test.ts (2 tests) 348ms
+PASS tests/integration/partner/real-ticketing.test.ts (6 tests) 5789ms
+PASS tests/integration/ticketing/privacy-and-metrics.test.ts (3 tests) 254ms
+PASS tests/integration/organizer/cancellation.test.ts (1 test) 327ms
+PASS tests/integration/organizer/check-in.test.ts (2 tests) 376ms
+PASS tests/integration/partner/auth-before-body.test.ts (6 tests) 230ms
+PASS tests/e2e/storefront/participant-purchase.spec.ts (1 test) 5389ms
+PASS tests/integration/organizer/editing.test.ts (1 test) 331ms
+PASS tests/integration/events/event-ownership.test.ts (2 tests) 417ms
+PASS tests/integration/partner/cancellation.test.ts (2 tests) 38291ms
+PASS tests/contract/partner/purchase.contract.test.ts (1 test) 244ms
+PASS tests/unit/events/publish-event.test.ts (5 tests) 11ms
+PASS tests/integration/identity/session.test.ts (3 tests) 345ms
+PASS tests/integration/events/event-lifecycle.test.ts (1 test) 332ms
+PASS tests/concurrency/ticketing/occupancy.test.ts (1 test) 279ms
+PASS tests/contract/partner/ticket-lookup.contract.test.ts (2 tests) 190ms
+PASS tests/contract/partner/events-list.contract.test.ts (2 tests) 272ms
+PASS tests/e2e/events/organizer-events.spec.ts (1 test) 3239ms
+PASS tests/unit/events/create-event.test.ts (5 tests) 7ms
+PASS tests/integration/identity/organizer-guard.test.ts (1 test) 359ms
+PASS tests/unit/identity/signup.test.ts (2 tests) 270ms
+PASS tests/e2e/harness/restart.spec.ts (1 test) 848ms
+PASS tests/concurrency/partner-purchases.test.ts (1 test) 375ms
+PASS tests/unit/ticketing/metrics.test.ts (3 tests) 22ms
+PASS tests/unit/organizer/check-in-precedence.test.ts (1 test) 4ms
+PASS tests/integration/db/seed.test.ts (1 test) 430ms
+PASS tests/unit/security/csrf.test.ts (1 test) 72ms
+PASS tests/unit/ticketing/domain/payment-schedule.test.ts (9 tests) 4ms
+PASS tests/contract/partner/auth-order.test.ts (1 test) 67ms
+PASS tests/unit/ticketing/domain/ticket.test.ts (9 tests) 3ms
+PASS tests/unit/storefront/card-validation.test.ts (12 tests) 4ms
+PASS tests/unit/ticketing/composition.test.ts (1 test) 8ms
+Test Files 40 passed (40)
+Tests 153 passed (153)
+Start at 13:21:37
+Duration 232.37s
+Own database container/network removed; own test image untagged/deleted.
+GATES_EXIT=0
+END_UTC=2026-12-04T13:25:33Z
+
+[L: clean worktree, CATRACA_HTTP_PORT=3198 npm run up]
+START_UTC=2026-12-04T13:24:41Z
+HOST_NODE_MODULES_ABSENT
+Project: catraca-f01-88f3977151
+Database migrations are current.
+Demo identity seed completed (idempotent).
+Catraca F01 services are healthy at http://localhost:3198.
+UP_EXIT=0
+END_UTC=2026-12-04T13:25:13Z
+
+[P: independent HTTP/seed/security probes]
+UTC=2026-12-04T13:26:30.399Z MODE=prepare
+Health: {"status":"ok"}
+PASS seed_organizer_login (two distinct organizer accounts)
+PASS seed_participant_login
+PASS create_event_via_real_http
+PASS publish_via_real_http
+PASS storefront_returns_before_gateway (two purchases)
+PASS partner_same_email_purchase_real_http (two purchases)
+PASS pending_plus_confirmed_reject_capacity_one
+PASS raise_capacity_and_price_real_http
+PASS both_channels_historical_prices_before_and_after_edit
+PASS F04_T09_real_API_same_email_excluded_from_personal_list
+PASS check_in_real_channel_ticket (internal and external)
+> npm run seed
+Demo identity seed completed (idempotent).
+> npm run seed
+Demo identity seed completed (idempotent).
+UTC=2026-12-04T13:26:47.890Z MODE=verify
+PASS seed_reruns_preserve_event_and_four_ticket_job_relations
+PASS seed_reruns_preserve_check_in_history
+PASS seed_exactly_two_organizers_one_participant
+UTC=2026-12-04T13:26:48.323Z MODE=secure
+PASS F01_T03_secure_HttpOnly_SameSite_via_trusted_https_proxy
+PASS secure_login_rotates_session
+PASS secure_session_logout
+UTC=2026-12-04T13:26:50.119Z MODE=restart-login
+PASS web_restart_preserves_fixture
+PROBES_EXIT=0
+END_UTC=2026-12-04T13:26:50Z
+
+[C0: first controlled probe, retained failure]
+START_UTC=2026-12-04T13:28:20Z
+PASS slow_standard_job_pending_before_worker_stop
+MODE=controlled
+FAIL bounded_observation_timeout
+CONTROLLED_EXIT=1
+END_UTC=2026-12-04T13:28:33Z
+Diagnosis: the evaluator counted only direct pg_blocking_pids waiters. The second
+waiter can queue behind the first, not directly behind the original lock holder.
+Only evaluator probe changed to traverse blocking PIDs transitively. Product/tests unchanged.
+This failed attempt is not evidence of PASS and is not hidden by the retry below.
+
+[C: controlled retry, actual process recovery]
+START_UTC=2026-12-04T13:29:11Z
+UTC=2026-12-04T13:29:12.112Z MODE=slow-prepare
+PASS slow_standard_job_pending_before_worker_stop
+Own worker container stopped.
+UTC=2026-12-04T13:29:14.384Z MODE=controlled
+PASS F03_T19_two_distinct_PG_waiters_purchase_and_checkin_blocked_behind_edit_event_lock
+PASS F03_T19_three_parallel_transactions_finish_with_new_price_and_single_checkin
+PASS F03_T22_other_suffix_declines_with_real_default_gateway
+PASS CT_F06_06_controlled_concurrent_edit_returns_one_old_coherent_HTTP_snapshot
+PASS next_snapshot_observes_committed_new_capacity_and_matching_seats
+PASS selected_candidate_stays_terminal_after_cancellation
+PASS F03_T29_runtime_stale_metric_and_no_normal_flow_occupancy_violation
+UTC=2026-12-04T13:29:23.109Z MODE=slow-due
+PASS slow_job_stays_persisted_pending_past_due_with_worker_offline
+Own worker container started after due_at.
+UTC=2026-12-04T13:29:48.945Z MODE=slow-verify
+PASS F03_T25_actual_worker_process_restart_recovers_standard_slow_job_once
+PASS post_restart_redelivery_noop
+CONTROLLED_EXIT=0
+END_UTC=2026-12-04T13:29:49Z
+
+[R: fresh process and database concurrency reproduction]
+START_UTC=2026-12-04T13:29:55Z
+> npm run test:concurrency -- --run tests/concurrency/partner-purchases.test.ts
+Project: catraca-concurrency-tests-50310-84f448ad
+PASS tests/concurrency/partner-purchases.test.ts (1 test) 504ms
+Test Files 1 passed (1)
+Tests 1 passed (1)
+Duration 1.04s
+Own database container/network removed; own test image untagged/deleted.
+REPEAT_CONCURRENCY_EXIT=0
+END_UTC=2026-12-04T13:30:16Z
+
+[H: exact HTTP matrix and old-cookie replay after real process restart]
+START_UTC=2026-12-04T13:31:14Z
+UTC=2026-12-04T13:31:15.203Z MODE=http-matrix
+PASS F02_01_each_invalid_form_rejected_without_partial_event (12 cases)
+PASS F02_01_all_twelve_invalid_HTTP_forms_leave_event_count_unchanged
+PASS C_27_internal_HTTP_purchase_lookup_exact_external_projection
+PASS CT_F06_06_real_HTTP_both_channels_dashboard_2_1_1_3_revenue250_refunded0
+PASS C_29_same_email_real_partner_codes_not_in_personal_list
+PASS C_02_C_05_valid_payload_absent_key_denied_without_parsing
+PASS C_02_C_05_valid_payload_empty_key_denied_without_parsing
+PASS C_02_C_05_valid_payload_wrong_key_denied_without_parsing
+PASS auth_denials_create_no_extra_ticket_or_job
+PASS CT_F06_06_canceled_HTTP_dashboard_all_zero_except_two_refunds
+PASS refunded_internal_HTTP_ticket_retains_check_in_history
+UTC=2026-12-04T13:31:21.459Z MODE=session-prepare
+PASS private_authenticated_cookie_saved_without_disclosure
+Own web container restarted.
+UTC=2026-12-04T13:31:23.094Z MODE=session-verify
+PASS F01_T03_old_cookie_authenticates_after_actual_web_process_restart
+HTTP_MATRIX_EXIT=0
+END_UTC=2026-12-04T13:31:23Z
+
+[D: down / up / down]
+START_UTC=2026-12-04T13:31:57Z
+> npm run down
+PASS port3198_closed_after_down
+PASS_no_project_containers_after_down
+Volume retained: catraca-f01-88f3977151_catraca-data
+> npm run up
+Catraca F01 services are healthy at http://localhost:3198.
+UTC=2026-12-04T13:32:25.439Z MODE=preserved-after-up
+PASS down_up_preserves_original_four_ticket_fixture_in_named_volume
+PASS seed_organizer_login (both organizers)
+PASS seed_participant_login
+> npm run down
+PASS final_port3198_closed
+LIFECYCLE_EXIT=0 FINAL_DOWN_EXIT=0 FINAL_PORT_EXIT=0 FINAL_CONTAINERS_EXIT=0
+Volume retained: catraca-f01-88f3977151_catraca-data
+END_UTC=2026-12-04T13:32:28Z
+
+[S: additional actual SQL fault and historical-price proof]
+> CATRACA_HTTP_PORT=3198 npm run up
+Catraca F01 services are healthy at http://localhost:3198.
+UTC=2026-12-04T13:34:15.531Z MODE=sql-rollback
+PASS F03_T08_actual_SQL_job_insert_failure_rolls_back_ticket_and_job
+PASS F03_T04_capacity_two_two_independent_PG_pools_accept_exactly_two
+PASS F03_T04_third_reservation_sold_out_no_extra_job
+PASS F03_T05_both_pending_preserve_old_and_new_prices
+PASS F03_T05_after_real_settlement_historical_prices_and_revenue_unchanged
+> npm run down
+PASS final_port3198_closed
+SQL_PROBE_EXIT=0 DOWN_EXIT=0 PORT_EXIT=0 CONTAINERS_EXIT=0
+END_UTC=2026-12-04T13:34:20Z

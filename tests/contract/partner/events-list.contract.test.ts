@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { closePool, pool } from '../../../src/db/pool.js';
 import { runMigrations } from '../../../src/db/migrate.js';
@@ -25,6 +25,29 @@ afterAll(async () => {
 });
 
 describe('GET /api/partner/events contract', () => {
+  it('keeps an event listed after the shared application clock advances past its start (C-14)', async () => {
+    const now = Date.now();
+    const startsAt = new Date(now + 86_400_000).toISOString();
+    // Only Date is virtualized: PostgreSQL and HTTP timers remain real.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(now);
+      const event = await createPartnerEvent({ startsAt, capacity: 2 });
+      eventIds.push(event.id);
+      await publishPartnerEvent(event.id, event.organizerId);
+      const app = createPartnerApiApp();
+      const before = await request(app).get('/api/partner/events').set('X-Api-Key', partnerApiKey).expect(200);
+      const expected = before.body.find((item: { id: string }) => item.id === event.id);
+      expect(expected).toMatchObject({ id: event.id, startsAt, availableSeats: 2 });
+
+      vi.setSystemTime(now + 172_800_000);
+      const after = await request(app).get('/api/partner/events').set('X-Api-Key', partnerApiKey).expect(200);
+      expect(after.body.find((item: { id: string }) => item.id === event.id)).toEqual(expected);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('lists only published non-cancelled events from every organizer, including past events', async () => {
     const now = Date.now();
     const listedName = 'F05 exact listing values';

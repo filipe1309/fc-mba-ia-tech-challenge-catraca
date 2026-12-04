@@ -1,22 +1,25 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-11-29T00:00:00Z",
-  "status": "documentation-baseline",
+  "updatedAt": "2026-12-04T15:00:33Z",
+  "status": "evaluated-awaiting-delivery-integration",
   "features": {
-    "F01": { "name": "Fundação e acesso", "status": "planned", "wave": 1, "spec": "docs/features/F01-foundation/spec.md", "plan": "docs/features/F01-foundation/plan.md", "contract": "docs/features/F01-foundation/contract.md", "implementationCommit": null, "evaluatedCommit": null, "latestReport": null, "branch": null, "pullRequest": null },
-    "F02": { "name": "Criação e publicação de eventos", "status": "planned", "wave": 2, "spec": "docs/features/F02-events/spec.md", "plan": "docs/features/F02-events/plan.md", "contract": "docs/features/F02-events/contract.md", "implementationCommit": null, "evaluatedCommit": null, "latestReport": null, "branch": null, "pullRequest": null },
-    "F03": { "name": "Núcleo transacional", "status": "planned", "wave": 3, "spec": "docs/features/F03-ticketing/spec.md", "plan": "docs/features/F03-ticketing/plan.md", "contract": "docs/features/F03-ticketing/contract.md", "implementationCommit": null, "evaluatedCommit": null, "latestReport": null, "branch": null, "pullRequest": null },
-    "F04": { "name": "Vitrine e participante", "status": "planned", "wave": 4, "spec": "docs/features/F04-storefront/spec.md", "plan": "docs/features/F04-storefront/plan.md", "contract": "docs/features/F04-storefront/contract.md", "implementationCommit": null, "evaluatedCommit": null, "latestReport": null, "branch": null, "pullRequest": null },
-    "F05": { "name": "API de parceiros", "status": "planned", "wave": 4, "spec": "docs/features/F05-partner-api/spec.md", "plan": "docs/features/F05-partner-api/plan.md", "contract": "docs/features/F05-partner-api/contract.md", "implementationCommit": null, "evaluatedCommit": null, "latestReport": null, "branch": null, "pullRequest": null },
-    "F06": { "name": "Operação do organizador", "status": "planned", "wave": 4, "spec": "docs/features/F06-organizer-operations/spec.md", "plan": "docs/features/F06-organizer-operations/plan.md", "contract": "docs/features/F06-organizer-operations/contract.md", "implementationCommit": null, "evaluatedCommit": null, "latestReport": null, "branch": null, "pullRequest": null }
+    "F01": { "name": "Fundação e acesso", "status": "completed", "wave": 1, "spec": "docs/features/F01-foundation/spec.md", "plan": "docs/features/F01-foundation/plan.md", "contract": "docs/features/F01-foundation/contract.md", "implementationCommit": "ce7a88b16998e18d9901a89c284b130003d12ae5", "evaluatedCommit": "d60a1f9dd9776d1bff37c8c9c39ff4f95808877c", "latestReport": "docs/features/F01-foundation/evaluations/2026-12-04-integrated-d60a1f9.md", "branch": "feature/f01-foundation", "pullRequest": "https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/1" },
+    "F02": { "name": "Criação e publicação de eventos", "status": "completed", "wave": 2, "spec": "docs/features/F02-events/spec.md", "plan": "docs/features/F02-events/plan.md", "contract": "docs/features/F02-events/contract.md", "implementationCommit": "a4e8fb6cbbe2df0cd1bd179ec55eae112a3d6f61", "evaluatedCommit": "d60a1f9dd9776d1bff37c8c9c39ff4f95808877c", "latestReport": "docs/features/F02-events/evaluations/2026-12-04-integrated-d60a1f9.md", "branch": "feature/f02-events", "pullRequest": "https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/4" },
+    "F03": { "name": "Núcleo transacional", "status": "completed", "wave": 3, "spec": "docs/features/F03-ticketing/spec.md", "plan": "docs/features/F03-ticketing/plan.md", "contract": "docs/features/F03-ticketing/contract.md", "implementationCommit": "88be3993695c7c0f6c2ab9a633d666347c2f98aa", "evaluatedCommit": "d60a1f9dd9776d1bff37c8c9c39ff4f95808877c", "latestReport": "docs/features/F03-ticketing/evaluations/2026-12-04-integrated-d60a1f9.md", "branch": "feature/f03-ticketing", "pullRequest": "https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/5" },
+    "F04": { "name": "Vitrine e participante", "status": "completed", "wave": 4, "spec": "docs/features/F04-storefront/spec.md", "plan": "docs/features/F04-storefront/plan.md", "contract": "docs/features/F04-storefront/contract.md", "implementationCommit": "4f00d8cf3b98b21beeebdb7366c24df7fbbe94c5", "evaluatedCommit": "d60a1f9dd9776d1bff37c8c9c39ff4f95808877c", "latestReport": "docs/features/F04-storefront/evaluations/2026-12-04-integrated-d60a1f9.md", "branch": "feature/f04-storefront", "pullRequest": "https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/7" },
+    "F05": { "name": "API de parceiros", "status": "completed", "wave": 4, "spec": "docs/features/F05-partner-api/spec.md", "plan": "docs/features/F05-partner-api/plan.md", "contract": "docs/features/F05-partner-api/contract.md", "implementationCommit": "e4afc26feb7424a85afa5ec11af1498b3be0bb43", "evaluatedCommit": "c7992d93fd85c962c2da4ca3ea280e3a175b0f94", "latestReport": "docs/features/F05-partner-api/evaluations/2026-12-04-final-c7992d9.md", "branch": "feature/f05-partner-api", "pullRequest": "https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/8" },
+    "F06": { "name": "Operação do organizador", "status": "completed", "wave": 4, "spec": "docs/features/F06-organizer-operations/spec.md", "plan": "docs/features/F06-organizer-operations/plan.md", "contract": "docs/features/F06-organizer-operations/contract.md", "implementationCommit": "c738fa3e5fd85ad29b39aee2f16a41cf9e948d94", "evaluatedCommit": "d60a1f9dd9776d1bff37c8c9c39ff4f95808877c", "latestReport": "docs/features/F06-organizer-operations/evaluations/2026-12-04-integrated-d60a1f9.md", "branch": "feature/f06-organizer-ops", "pullRequest": "https://github.com/filipe1309/fc-mba-ia-tech-challenge-catraca/pull/9" }
   },
   "delivery": {
     "currentBranch": "main",
     "baselineCommit": "d57cadd",
-    "productImplementationStarted": false,
+    "productImplementationStarted": true,
     "githubPublic": true,
     "toolAcceptanceConfirmed": true,
-    "wave4ParallelProof": null,
+    "wave4ParallelProof": "docs/delivery-audit-2026-12-04.md#paralelismo-da-wave-4",
+    "acceptanceCommand": "npm run verify:acceptance",
+    "auditReport": "docs/delivery-audit-2026-12-04.md",
+    "finalMainVerification": null,
     "openPullRequests": []
   }
 }

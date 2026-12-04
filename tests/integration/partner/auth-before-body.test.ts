@@ -55,14 +55,14 @@ describe('partner API authentication before body parsing', () => {
         expect(response.status).toBe(401);
         expect(response.body).toEqual({ error: 'unauthorized' });
       }
+
+      const logOutput = consoleSpies.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
+      expect(logOutput).not.toContain(privateKey);
+      expect(logOutput).not.toContain(privateEmail);
+      expect(logOutput).not.toContain(privateCard);
     } finally {
       for (const spy of consoleSpies) spy.mockRestore();
     }
-
-    const logOutput = consoleSpies.flatMap((spy) => spy.mock.calls.flat().map(String)).join('\n');
-    expect(logOutput).not.toContain(privateKey);
-    expect(logOutput).not.toContain(privateEmail);
-    expect(logOutput).not.toContain(privateCard);
   });
 
   it('rejects empty and invalid keys on every route, including an existing ticket lookup', async () => {

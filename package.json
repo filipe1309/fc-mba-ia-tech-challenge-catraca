@@ -24,7 +24,7 @@
     "down": "node scripts/down.mjs",
     "gates": "node scripts/gates.mjs",
     "seed": "node scripts/seed.mjs",
-    "verify:acceptance": "node -e \"console.error('Product acceptance is pending F02-F06.'); process.exit(2)\""
+    "verify:acceptance": "node scripts/test-suite.mjs acceptance"
   },
   "dependencies": {
     "connect-pg-simple": "10.0.0",
