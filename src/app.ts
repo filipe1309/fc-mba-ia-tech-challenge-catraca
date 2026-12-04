@@ -8,6 +8,7 @@ import { csrfProtection } from './modules/identity/csrf.js';
 import { createIdentityRouter } from './modules/identity/routes.js';
 import { createSessionMiddleware } from './modules/identity/session-store.js';
 import { createEventsRouter } from './modules/events/events.routes.js';
+import { createPartnerRouter } from './modules/partner/partner.router.js';
 import { createStorefrontRouter } from './modules/storefront/routes.js';
 import { TicketingService } from './modules/ticketing/application/ticketing-service.js';
 import { TicketingRepository } from './modules/ticketing/infrastructure/ticketing-repository.js';
@@ -27,13 +28,17 @@ export function createApp(options: AppOptions = {}): express.Express {
   app.set('trust proxy', config.trustProxy);
   app.use(createSessionMiddleware(database, config.sessionSecret, config.cookieSecure));
 
-  const partnerRouter = options.partnerRouter ?? express.Router();
-  app.use(
-    '/api/partner',
-    createPartnerApiKeyAuth(config.partnerApiKey),
-    express.json({ limit: '32kb' }),
-    partnerRouter,
-  );
+  if (options.partnerRouter) {
+    app.use(
+      '/api/partner',
+      createPartnerApiKeyAuth(config.partnerApiKey),
+      express.json({ limit: '32kb' }),
+      options.partnerRouter,
+    );
+  } else {
+    app.use('/api/partner', createPartnerRouter({ database, apiKey: config.partnerApiKey }));
+  }
+  app.use('/api/partner', (_request, response) => response.status(404).json({ error: 'not_found' }));
 
   app.use(
     express.urlencoded({
