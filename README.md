@@ -1,6 +1,6 @@
 # Catraca — MVP de venda de ingressos
 
-> **Estado em 2026-12-04:** F01–F06 implementadas e mergeadas, com avaliações independentes integrais aprovadas. A automação cobre o fluxo de produto 2–16; clone limpo, lifecycle e evidências históricas foram verificados separadamente. A integração desta atualização documental e seus gates finais na `main` são registrados na [auditoria de entrega](docs/delivery-audit-2026-12-04.md).
+> **Estado em 2026-12-04:** F01–F06 implementadas e mergeadas, com avaliações independentes integrais aprovadas. Gates na `main`: **40 arquivos / 154 testes aprovados**, com Node LTS 24.11.1. Fluxo 2–16 com gateway padrão, clone limpo, lifecycle e evidências históricas verificados; SHAs, evidências e ressalvas na [auditoria de entrega](docs/delivery-audit-2026-12-04.md).
 
 ## Como rodar
 
