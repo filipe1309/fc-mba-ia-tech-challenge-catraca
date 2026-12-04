@@ -23,7 +23,7 @@
 | Criar | `tests/integration/ticketing/purchase-ticket.test.ts` | Compra/rollback/preço/CF02/CF03 em PostgreSQL real e provedores reais |
 | Criar | `tests/integration/ticketing/event-mutations.test.ts` | Edição, cancelamento, check-in e painel em PostgreSQL real |
 | Criar | `tests/integration/ticketing/payment-worker.test.ts` | Settlement, stale candidates, restart e idempotência |
-| Criar | `tests/concurrency/ticketing/occupancy.test.ts` | 30 POSTs simultâneos × duas rodadas, PostgreSQL real |
+| Criar | `tests/concurrency/ticketing/occupancy.test.ts` | 30 chamadas concorrentes ao serviço × duas rodadas, PostgreSQL real |
 | Criar | `tests/concurrency/ticketing/race-permutations.test.ts` | Agendamentos determinísticos de compra/edição/cancelamento/check-in/settlement |
 | Criar | `tests/integration/ticketing/privacy-and-metrics.test.ts` | Auditoria de logs/telemetria e semântica das métricas |
 | Modificar | `src/db/migrations/index.ts` | Registrar migration F03 seguindo convenção de F01/F02 |
@@ -113,7 +113,8 @@ Os scripts-raiz devem delegar ao container de testes conforme harness do plano g
 
 **Arquivos:** `tests/concurrency/ticketing/occupancy.test.ts`, `tests/concurrency/ticketing/race-permutations.test.ts`, `compose.test.yaml`.
 
-- [ ] Criar primeiro dois casos reais da rajada: evento publicado com capacity 5, 30 POSTs concorrentes pelo endpoint/API real, barrier para manter gateway sem settlement antes das respostas de reserva serem decididas; executar duas rodadas sobre eventos novos. Confirmar falha ou ausência de resultados antes de considerar suite completa.
+- [ ] Criar primeiro dois casos de rajada no provedor: evento publicado com capacity 5, 30 chamadas concorrentes ao serviço real `purchaseTicket()` em PostgreSQL, jobs ainda não vencidos até as reservas serem decididas; executar duas rodadas com eventos novos. Confirmar cinco reservas pendentes e 25 `sold_out` por rodada.
+- [ ] Não criar rota HTTP temporária em F03 para simular F05. O teste de carga das rotas reais e seus status HTTP pertence ao consumidor F05-AC06/CF09 e permanece bloqueado até a API F05 existir na Wave 4; T20/T21 provam somente o núcleo concorrente do provedor.
 - [ ] Completar as seis provas de compra/edição/cancelamento/check-in/settlement da matriz do contrato; usar barreiras de teste explícitas e conexões PostgreSQL distintas para forçar a ordem pretendida. Nenhum scheduler em memória substitui a prova do lock.
 - [ ] Se qualquer cenário exceder lotação, ajustar protocolo na origem (não apenas o teste), preservar ordem global e repetir todos os cenários.
 - [ ] Executar `npm run test:concurrency -- --run tests/concurrency/ticketing/occupancy.test.ts` e `npm run test:concurrency -- --run tests/concurrency/ticketing/race-permutations.test.ts`; verificar contagens e estados com queries na mesma instância PostgreSQL.
@@ -138,4 +139,11 @@ Os scripts-raiz devem delegar ao container de testes conforme harness do plano g
 
 ## 4. Ordem de dependências e limites de conclusão
 
-Tarefas 1–2 precedem a aplicação; compra e rollback precedem worker/cancelamento; os dois lados devem estar implementados antes de executar corridas e CFs. F04, F05 e F06 usam provedores reais e podem consumir o serviço somente depois da API ser congelada e F03 integrada. A equipe F03 não cria implementação desses consumidores. F03 só pode ser considerada pronta quando AC01–07 e cenários CF02/03/06/09/12 estiverem mapeados a evidência; este documento não declara testes passados nem conclusão.
+Tarefas 1–2 precedem a aplicação; compra e rollback precedem worker/cancelamento; os dois lados devem estar implementados antes de executar corridas. F04, F05 e F06 consomem os provedores F01/F02/F03 somente depois que suas APIs estiverem congeladas e integradas.
+
+**Dois checkpoints separam prontidão do núcleo e aceitação integrada:**
+
+1. **F03 pronta para consumo:** AC01–07 e CF02/CF03 passam com F01/F02 reais; os comportamentos próprios do núcleo e PostgreSQL têm evidência independente. CF06/CF09/CF12 permanecem explicitamente `BLOCKED` até F04/F05/F06 existirem. A avaliação pode aprovar F03 como provedora para iniciar a Wave 4, mas não pode declarar aceitação cross-feature nem conclusão global.
+2. **F03 cross-feature aceita:** após F04/F05/F06 implementadas e integradas na Wave 4, executar novamente os itens CF06/CF09/CF12 deste contrato com consumidores e provedores reais. Somente então registrar esses CF como aprovados. A aprovação inicial de F03 não dispensa nem antecipa essa prova.
+
+Assim, a Wave 4 pode começar após aprovação independente do primeiro checkpoint F03, evitando dependência circular. Cada contrato consumidor continua dono de seus critérios, e a conclusão geral segue o gate de merge e fluxo integrado do plano geral. Este documento não declara testes passados nem conclusão.

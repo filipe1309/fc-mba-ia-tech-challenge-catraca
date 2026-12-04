@@ -4,6 +4,8 @@
 **Estado:** critérios executáveis/documentais; nenhum item tem veredito ou evidência de execução nesta versão.
 **Fonte normativa:** [DESAFIO.md](../../../DESAFIO.md), [PRD.md](../../PRD.md), [spec.md](spec.md), [plan.md](plan.md).
 
+**Gate em dois checkpoints:** o primeiro relatório F03 avalia AC01–07, CF02 e CF03 para prontidão de consumo; CF06/CF09/CF12 recebem `BLOCKED` enquanto os consumidores F04/F05/F06 não estiverem implementados e integrados. Isso permite iniciar a Wave 4 depois da aprovação independente do provedor F03 sem fingir aceitação ponta a ponta. Após integrar a Wave 4, uma avaliação integrada independente reexecuta os itens CF06/CF09/CF12 com consumidores/provedores reais e atualiza o estado por relatório novo e imutável. Não marcar o produto global como completo até esse segundo checkpoint e o fluxo final.
+
 ## 1. Pré-requisitos e regras do avaliador
 
 1. Usar worktree/branch F03 e SHA avaliado identificado; iniciar com `git status --short --branch` e confirmar que a branch é `docs/f03-docs` para esta entrega documental. Na futura avaliação do código, registrar a branch e commit corretos de implementação, não reutilizar este SHA como se fosse implementação.
@@ -23,7 +25,7 @@
 | Compra/CF02/CF03 | `npm run test:integration -- --run tests/integration/ticketing/purchase-ticket.test.ts` |
 | Mutação/cancelamento/check-in | `npm run test:integration -- --run tests/integration/ticketing/event-mutations.test.ts` |
 | Worker/restart | `npm run test:integration -- --run tests/integration/ticketing/payment-worker.test.ts` |
-| Concorrência 30×2 | `npm run test:concurrency -- --run tests/concurrency/ticketing/occupancy.test.ts` |
+| Concorrência do serviço 30×2 | `npm run test:concurrency -- --run tests/concurrency/ticketing/occupancy.test.ts` |
 | Corridas determinísticas | `npm run test:concurrency -- --run tests/concurrency/ticketing/race-permutations.test.ts` |
 | Privacidade/métricas | `npm run test:integration -- --run tests/integration/ticketing/privacy-and-metrics.test.ts` |
 
@@ -66,15 +68,15 @@ As pausas dos testes devem ser barreiras/hook de teste explícito que controla o
 
 | ID | Ação verificável | Resultado exigido / evidência |
 | --- | --- | --- |
-| F03-T20 | Rodada 1: criar evento publicado novo com lotação 5 e usar 30 clientes/POSTs concorrentes na API real, mantendo worker/gateway sem concluir antes de as respostas de reserva serem decididas. | Exatamente 5 respostas `202` e 25 `409`; 5 tickets pendentes; ocupação 5; sem 500. Guardar distribuição de status e query sanitizada. |
-| F03-T21 | Rodada 2: evento novo distinto, mesmo limite 5, repetir as 30 POSTs sem reutilizar estado da rodada 1. | Novamente exatamente 5 `202`, 25 `409`, cinco ocupados e zero 500. Execução obrigatória em PostgreSQL real e repetível pelo comando de `occupancy.test.ts`. |
+| F03-T20 | Rodada 1: criar evento publicado novo com lotação 5 e executar 30 chamadas concorrentes ao serviço compartilhado `purchaseTicket()` em PostgreSQL real. Configurar jobs para não vencerem antes das respostas e consultar o estado após a rajada. | Exatamente 5 reservas aceitas como `pending` e 25 erros de domínio `sold_out`; cinco tickets/jobs pendentes e ocupação 5, sem exceder a capacidade. Guardar distribuição de resultados e query sanitizada. |
+| F03-T21 | Rodada 2: evento novo distinto, mesma lotação 5, repetir as 30 chamadas concorrentes a `purchaseTicket()` sem reutilizar estado da rodada 1. | Novamente exatamente 5 reservas `pending`, 25 erros `sold_out`, cinco tickets/jobs e ocupação 5. Execução obrigatória em PostgreSQL real e repetível pelo comando de `occupancy.test.ts`. |
 | F03-T22 | Para cartões de teste de 16 dígitos com finais `0001`, `0002`, `0003`, `0004` e outro final, criar uma compra por final em eventos isolados e observar job/estado. | `0001`: aprovado; `0002`: recusado; `0003`: aprovado; `0004`: recusado; outro final: recusado. Cada resposta inicial é pending e retorna antes da liquidação. Números usados são sintéticos e não entram em evidência persistida. |
 | F03-T23 | Medir `created_at`, `due_at`, primeiro processamento e resultado final no modo padrão, usando relógio monotônico para duração e banco para elegibilidade. | Finais rápidos têm dueAt 2–5 s após criação e conclusão observável até 5 s no cenário de aceite; finais lentos têm dueAt 30–40 s e não liquidam antes de 30 s, terminam até 40 s. Valores predefinidos do plano (2,5 s e 35 s) são aceitáveis. Erro de clock/scheduler deve ser reportado, não escondido por modo acelerado. |
 | F03-T24 | Recusar job rápido ainda pending e consultar disponibilidade antes/depois de settlement; repetir para aprovação. | Antes do resultado, pending ocupa; após `declined`, vaga volta; após `confirmed`, continua ocupada. Vagas sempre limitadas a capacity. |
 | F03-T25 | Persistir job lento pending, parar worker antes de `due_at`, iniciar novamente após vencimento; observar polling e settlement. | Estado persistido é recuperado sem dado de memória; um ticket tem um resultado e um job terminal; métricas de recovery/stale pertinentes são observáveis. |
 | F03-T26 | Executar mesmo candidato por dois workers e entregar duas vezes após um commit; repetir falha forçada antes do commit e restart. | Antes do commit job continua processável; depois do commit redelivery é no-op; nenhum ticket muda de terminal, nenhum job completa/cancela duas vezes e não há receita duplicada. |
 | F03-T27 | Cancelar evento com ticket pending/job pending, incluindo job cujo `due_at` ainda está distante; acompanhar commit e apresentar candidato antigo ao worker após o cancelamento. | No mesmo commit, evento cancelado, pending→cancelled e job→cancelled com `event_cancelled`; duração observada ≤10 s; worker não aplica resposta tardia. Tickets confirmed viram refunded; declined permanece declined. |
-| F03-T28 | Capturar logs, errors, traces, DTOs, tabelas, métricas e evidências do fluxo com cartões de teste. | Número completo e dígitos/parciais não aparecem em qualquer persistência/log/label/output; só resultado aprovado/recusado e `due_at` são persistidos. Retentativa não inclui cartão em mensagem de erro. |
+| F03-T28 | Capturar logs, erros de validação, DTOs, métricas e linhas/esquema persistidos durante compra válida e inválida com cartões sintéticos. Verificar número completo e fragmentos distintivos do PAN em cada superfície observável. | Número completo e fragmentos não aparecem em persistência/log/label/DTO/erro/output nem há coluna para cartão; só resultado aprovado/recusado e `due_at` são persistidos. Retentativa não inclui cartão em mensagem de erro. |
 | F03-T29 | Ler as séries definidas em `spec.md` durante compra, espera de lock, settlement, stale candidate, restart e cancelamento. | Counters/histograms/gauges existem e têm unidades/labels previstos; labels têm cardinalidade limitada e não contêm PII/card/ticket code; violações de ocupação ficam em zero em toda execução. |
 | F03-T30 | Forçar erro de unicidade/colisão de código antes do commit e refazer a inserção de forma limitada; consultar estado. | Nenhum ticket/job parcial; código permanece único; retry não duplica consumo nem cria mais de um job por ticket. Se colisão não puder ser recuperada dentro do limite documentado, transação falha inteira. |
 
@@ -85,7 +87,7 @@ As pausas dos testes devem ser barreiras/hook de teste explícito que controla o
 | F03-T31 / CF06 | Abrir vitrine e conta de participante reais (F04/F01), usar evento publicado real (F02), comprar; aguardar recusa em fixture e confirmação em outra; esgotar capacity. | F04 reflete pending/código, depois status confirmado/recusado, recusa libera vaga e esgotamento usa exatamente `Ingressos esgotados`; o ticket veio do `purchaseTicket` F03 real. |
 | F03-T32 / CF09 | Usar as três rotas reais F05 com `X-Api-Key` real (F01), evento publicado real F02, compras e consultas por `ticketId`; incluir dois tickets ocupando lotação e cancelar evento. | API observa disponibilidade do F03, `202 pending`, estado final, erro sold_out/indisponível conforme contrato e cancelamento real. F05 não mantém cópia de capacidade nem status. |
 | F03-T33 / CF12 | Com F06/F01/F02 reais, criar um ticket storefront e outro partner, liquidar, fazer check-in, alterar preço entre compras e cancelar evento em fixture separada. | Check-in encontra tickets de ambos canais; painel soma preço histórico certo, confirmed/pending/check-ins/available/refunded conforme spec; cancelamento gera `cancelled`/`refunded`, receita confirmada zero e check-ins/vagas zero. |
-| F03-T34 | Executar checks R10 pelo serviço real: código inexistente/outro evento, evento cancelado, ticket pendente/declined/refunded, confirmado já usado e confirmado válido. | Mensagens exatas e precedência R10; uma disputa de check-in produz uma única `Entrada liberada`; nenhum status de ticket muda por check-in. |
+| F03-T34 | Executar checks R10 pelo serviço real: código inexistente e código válido de outro evento; evento cancelado com tickets `cancelled` e `refunded`; tickets `pending` e `declined` em evento ativo; confirmado já usado e confirmado válido. | Mensagens exatas e precedência R10; uma disputa de check-in produz uma única `Entrada liberada`; check-in não muda o status do ticket. `refunded` só é alcançável pelo cancelamento do evento e, portanto, sua resposta deve respeitar a precedência `Evento cancelado`. |
 | F03-T35 | Comparar `getEventSalesSummary` com query independente sobre `tickets` para combinações pending/confirmed/declined/cancelled/refunded e checked_in; repetir em evento cancelado. | Cada métrica bate definição; receita só inclui confirmed e preço histórico; `refunded` não conta receita/confirmados; evento cancelado projeta zero disponibilidade/check-ins. |
 | F03-T36 / CF12 | Como organizador A, obter `getOwnedEventSalesSnapshot(A, eventId)` para evento próprio com venda pendente; conferir evento e métricas no mesmo retorno. Repetir com organizador B e com evento inexistente. | Retorna `{ event, summary }` com propriedade, todos os campos atuais do evento e seis métricas agregadas em uma instrução SQL; organizador incorreto/inexistente recebe `null`. Evidência de código/query confirma uma única instrução, evitando combinar snapshots divergentes. O método `getEventSalesSummary` permanece compatível com os demais consumidores. |
 
@@ -94,7 +96,7 @@ As pausas dos testes devem ser barreiras/hook de teste explícito que controla o
 | Critério de aceite do PRD | Itens mínimos que o cobrem | Dependências/prova real |
 | --- | --- | --- |
 | F03-AC01 — reserva compartilhada, pending + job atômicos, resposta sem gateway (R05/R06) | F03-T01, T04, T08, T22, T24 | F01/F02 reais em T01; PostgreSQL real em T08 |
-| F03-AC02 — não exceder lotação, 30 compras × 2 rodadas (R07) | F03-T04, T10–T13, T19–T21 | PostgreSQL real, 30 POSTs por rodada, 2 eventos novos |
+| F03-AC02 — não exceder lotação, 30 compras × 2 rodadas (R07) | F03-T04, T10–T13, T19–T21 | PostgreSQL real, 30 chamadas concorrentes ao serviço por rodada, 2 eventos novos |
 | F03-AC03 — outcomes, liberação, restart e duplicidade (R08) | F03-T09, T14–T16, T22–T26 | Worker e DB reais; todos os finais e janelas em T22–T23 |
 | F03-AC04 — edição/data/capacidade/preço histórico (R01/R03) | F03-T05, T06, T10, T11 | F02 real para evento; PostgreSQL real para corrida |
 | F03-AC05 — código único e projeção (R09) | F03-T07, T30, T34, T35, T36 | Serviço/DB reais; sem associação por e-mail; snapshot protegido por organizador |
@@ -110,8 +112,8 @@ Critérios F03-AC01–07 preservam IDs do PRD; falha em qualquer item obrigatór
 | CF02 | F01→F03: identidade participante real associa ingresso; entrada inválida não cria ticket/job. | F03-T01, T02 |
 | CF03 | F02→F03: rascunho não vende; publicação habilita; preço congela; capacidade respeita ocupação. | F03-T03–T06, T10, T11 |
 | CF06 | F03→F04: pending/confirmed/declined/código/vaga são refletidos pela vitrine real; recusa libera e esgotamento é claro. | F03-T31, apoiado por T01, T09, T24 |
-| CF09 | F03→F05: API real usa reserva, estados, ocupação, cancelamento e concorrência do núcleo. | F03-T20–T27, T32 |
-| CF12 | F03→F06: os dois canais alimentam check-in, preço histórico, painel e cancelamento. | F03-T05, T07, T27, T33–T36 |
+| CF09 | F03→F05: API real usa reserva, estados, ocupação, cancelamento e concorrência do núcleo. | F03-T22–T27 e T32; F05-AC06 deve provar carga via rotas HTTP reais após a Wave 4. F03-T20/T21 são prova de concorrência do serviço provedor, não prova da API consumidora. |
+| CF12 | F03→F06: os dois canais alimentam check-in, preço histórico, painel e cancelamento. | F03-T05, T07, T27, T33–T35 |
 
 CF01/04/05/07/08/10/11 são responsabilidade de outros contratos; F03 não os declara aprovados. Os contratos F04/F05/F06 devem mapear também as arestas que consomem F03, conforme PRD; este contrato cobre a prova F03 e aponta os itens exatos a executar.
 
